@@ -110,8 +110,10 @@ export function Chat({ restore, onShowPlan, onEditBrief }: Props) {
             onSave={(patch) => save(card, patch)}
             onReload={async () => store(await api.editConfirmation(card.id, {}))}
             onExecute={async () => {
-              await api.executeConfirmation(card.id, card.token);
+              const done = await api.executeConfirmation(card.id, card.token);
               store({ ...card, status: 'used' });
+              // The server says in the conversation what was done; it is already in the saved transcript.
+              if (done?.blocks?.length) setMessages((m) => [...m, { role: 'assistant', blocks: done.blocks }]);
             }}
             onDismiss={() => {
               // Hide at once, and cancel on the server so the card can never execute (an expired card just stays hidden).

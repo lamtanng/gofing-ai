@@ -46,7 +46,7 @@ export function createApi(fetchFn: typeof fetch = (...a) => fetch(...a)) {
     editConfirmation: (cardId: string, patch: ConfirmationPatch) =>
       request<ConfirmationCard>('POST', `/api/confirmations/${id(cardId)}/edit`, patch),
     async executeConfirmation(cardId: string, token: string) {
-      const r = await request<{ ok: boolean; reason?: ExecuteFailure; result?: unknown }>(
+      const r = await request<{ ok: boolean; reason?: ExecuteFailure; result?: unknown; blocks?: AssistantBlock[] }>(
         'POST', `/api/confirmations/${id(cardId)}/execute`, { token });
       if (r?.ok === false) throw new ApiError('Không thực hiện được', 200, r.reason);
       return r;

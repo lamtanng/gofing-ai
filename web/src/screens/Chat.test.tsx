@@ -131,3 +131,15 @@ test('a replaced value has a button back that sends the undo; it works only on t
   const [first, latest] = screen.getAllByRole('button', { name: undo.label }) as HTMLButtonElement[];
   expect(first.disabled).toBe(true); expect(latest.disabled).toBe(false);
 });
+
+test('after a confirm, what the server says was done is added to the chat', async () => {
+  const api = mockApi({
+    chat: () => reply([{ type: 'confirmation', card: bookingCard() }]),
+    executeConfirmation: () => ({ ok: true, result: 'x', blocks: [{ type: 'text', text: 'Đã đặt lịch xem T001 lúc T7 10/01 09:00.' }] }),
+  });
+  chat(api);
+  await send('đặt lịch');
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
+  expect(await screen.findByText('Đã đặt lịch xem T001 lúc T7 10/01 09:00.')).toBeTruthy();
+  expect(screen.getByText('Đã thực hiện')).toBeTruthy();
+});
