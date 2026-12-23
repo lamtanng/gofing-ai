@@ -303,8 +303,8 @@ export const JOURNEYS: Journey[] = [
   { id: 'E08', group: 'Văn nói', who: 'Trả lời cụt ngủn', steps: [
     say('nhà', { ask: true }),
     say('q3', { brief: { areas: [Q3] } }),
-    say('12', { brief: { budget_max_vnd: 12 * TR } }),
-    say('2', { brief: { bedrooms: 2 }, has: ['L011'] }),
+    say('2', { brief: { bedrooms: 2 } }), // the app asks the bedrooms first; a terse user answers what is asked
+    say('12', { brief: { budget_max_vnd: 12 * TR }, has: ['L011'] }),
     say('ok', { notText: /chưa hiểu/i }),
   ] },
 
