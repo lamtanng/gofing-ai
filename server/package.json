@@ -1,0 +1,7 @@
+{
+  "name": "@gofind/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@gofind/shared": "*", "zod": "^3.25.0" }
+}

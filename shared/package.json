@@ -1,0 +1,11 @@
+{
+  "name": "@gofind/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts/index.ts",
+    "./normalize/*": "./src/normalize/*.ts"
+  },
+  "dependencies": { "zod": "^3.25.0" }
+}
