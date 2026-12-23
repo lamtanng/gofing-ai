@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { vi } from 'vitest';
+import type { AssistantBlock, ChatResponse } from '@gofind/shared/contracts';
+import { bookingCard, listing, messageCard, SLOT_B } from '../test/fixtures';
+import { mockApi, renderWithApi } from '../test/utils';
+import { Chat } from './Chat';
+
+const reply = (blocks: AssistantBlock[]): ChatResponse =>
+  ({ turn: 1, task_id: 'T', blocks, usage: { calls: 2, input_tokens: 100, output_tokens: 30 } });
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const chat = (api: ReturnType<typeof mockApi>, props = {}) =>
+  renderWithApi(<Chat restore={false} onShowPlan={() => {}} onEditBrief={() => {}} {...props} />, api);
+
+async function send(text: string) {
+  fireEvent.change(screen.getByLabelText('Tin nhắn'), { target: { value: text } });
+  fireEvent.click(button('Gửi'));
+}
+
+test('renders every block type and the token usage', async () => {
+  const onShowPlan = vi.fn();
+  const onEditBrief = vi.fn();
+  const api = mockApi({ chat: () => reply([
+    { type: 'text', text: 'Đây là kết quả' },
+    { type: 'listings', items: [listing()] },
+    { type: 'comparison', text: 'So sánh', table: [{ id: 'T001', price_vnd: 1_000_000 }] },
+    { type: 'assumptions', items: [{ key: 'viewing_date', text: 'Xem ngày 10/01' }] },
+    { type: 'notice', level: 'warn', text: 'Lưu ý' },
+    { type: 'plan', plan_id: 'PL-9' },
+    { type: 'confirmation', card: bookingCard() },
+  ]) });
+  chat(api, { onShowPlan, onEditBrief });
+  await send('xin chào');
+  expect(await screen.findByText('Đây là kết quả')).toBeTruthy();
+  for (const t of ['xin chào', 'Căn thử nghiệm', 'So sánh', 'Xem ngày 10/01', 'Lưu ý']) expect(screen.getByText(t)).toBeTruthy();
+  expect(screen.getByText(/2 lần gọi model/)).toBeTruthy();
+  expect(api.chat).toHaveBeenCalledWith({ text: 'xin chào' });
+  fireEvent.click(button('Xem kế hoạch'));
+  expect(onShowPlan).toHaveBeenCalled();
+  fireEvent.click(button('Sửa'));
+  expect(onEditBrief).toHaveBeenCalled();
+});
+
+test('quick reply posts quick_reply; only one question and only the latest is clickable', async () => {
+  const q = (id: string, label: string): AssistantBlock => ({ type: 'question', id, text: `Hỏi ${label}`, options: [{ label, value: `v-${label}` }] });
+  const api = mockApi({ chat: (req: any) => (req.text ? reply([q('q1', 'A'), q('q2', 'B')]) : reply([q('q3', 'C')])) });
+  chat(api);
+  await send('tìm nhà');
+  await screen.findByText('Hỏi A');
+  expect(screen.queryByText('Hỏi B')).toBeNull();
+  fireEvent.click(button('A'));
+  await screen.findByText('Hỏi C');
+  expect(api.chat).toHaveBeenLastCalledWith({ quick_reply: { question_id: 'q1', value: 'v-A' } });
+  expect(button('A').disabled).toBe(true);
+  expect(button('C').disabled).toBe(false);
+});
+
+test('edit swaps the token, refreshes the linked message, then each execute uses its own id and newest token', async () => {
+  const api = mockApi({
+    chat: () => reply([{ type: 'confirmation', card: bookingCard() }, { type: 'confirmation', card: messageCard() }]),
+    editConfirmation: (id: string) => (id === 'CF-book'
+      ? bookingCard({ token: 'tok-book-2', params: { listing_id: 'T001', slot: SLOT_B } })
+      : messageCard({ token: 'tok-msg-2', params: { ...messageCard().params, slot: SLOT_B, text: 'Hẹn T7 10/01 15:00' } })),
+  });
+  chat(api);
+  await send('đặt lịch');
+  await screen.findByLabelText('Khung giờ');
+  expect(screen.getByText('Cần xác nhận đặt lịch trước khi gửi tin.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Khung giờ'), { target: { value: SLOT_B } });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Lưu thay đổi' })[0]);
+  await waitFor(() => expect((screen.getByLabelText('Nội dung tin nhắn') as HTMLTextAreaElement).value).toBe('Hẹn T7 10/01 15:00'));
+  expect(api.editConfirmation.mock.calls).toEqual([['CF-book', { slot: SLOT_B }], ['CF-msg', {}]]);
+
+  fireEvent.click(screen.getAllByRole('button', { name: 'Xác nhận' })[0]);
+  await screen.findByText('Đã thực hiện');
+  expect(api.executeConfirmation).toHaveBeenLastCalledWith('CF-book', 'tok-book-2');
+  expect(screen.queryByText('Cần xác nhận đặt lịch trước khi gửi tin.')).toBeNull();
+  fireEvent.click(button('Xác nhận'));
+  await waitFor(() => expect(screen.getAllByText('Đã thực hiện')).toHaveLength(2));
+  expect(api.executeConfirmation).toHaveBeenLastCalledWith('CF-msg', 'tok-msg-2');
+});
+
+test('nothing is executed without the confirm button', async () => {
+  const api = mockApi({ chat: () => reply([{ type: 'confirmation', card: bookingCard() }]) });
+  chat(api);
+  await send('đặt lịch ngay');
+  await screen.findByLabelText('Khung giờ');
+  fireEvent.click(button('Bỏ qua'));
+  expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull();
+  expect(api.executeConfirmation).not.toHaveBeenCalled();
+});
+
+test('a failed send shows the error and keeps the text for retry', async () => {
+  const api = mockApi({ chat: () => { throw new Error('mất mạng'); } });
+  chat(api);
+  await send('tìm nhà');
+  expect((await screen.findByRole('alert')).textContent).toContain('mất mạng');
+  expect((screen.getByLabelText('Tin nhắn') as HTMLInputElement).value).toBe('tìm nhà');
+});
+
+test('restores the session transcript only when asked to', async () => {
+  const session = () => ({ messages: [{ role: 'user', text: 'câu cũ' }, { role: 'assistant', text: '', blocks: [{ type: 'text', text: 'trả lời cũ' }] }] });
+  const { unmount } = chat(mockApi({ session }), { restore: true });
+  expect(await screen.findByText('trả lời cũ')).toBeTruthy();
+  unmount();
+  const api = mockApi({ session });
+  chat(api);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByText('câu cũ')).toBeNull();
+});

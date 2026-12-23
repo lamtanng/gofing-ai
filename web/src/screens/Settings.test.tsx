@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { vi } from 'vitest';
+import { mockApi, renderWithApi } from '../test/utils';
+import { Settings } from './Settings';
+
+const KEY = 'sk-test-SECRET-1234567890';
+const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const keyInput = () => screen.getByLabelText('API key') as HTMLInputElement;
+
+function fill() {
+  change('Base URL', 'http://x/v1');
+  change('Model', 'm1');
+  change('API key', KEY);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+}
+
+test('key is a password field, sent once, then cleared; nothing keeps it', async () => {
+  const api = mockApi();
+  const set = vi.spyOn(Storage.prototype, 'setItem');
+  const { client, container } = renderWithApi(<Settings />, api);
+  expect(keyInput().type).toBe('password');
+  fill();
+  expect(keyInput().value).toBe('');
+  await waitFor(() => expect(api.saveLlmSettings).toHaveBeenCalledWith({ baseUrl: 'http://x/v1', model: 'm1', apiKey: KEY }));
+  await screen.findByText('Đã lưu cấu hình.');
+  expect(api.saveLlmSettings).toHaveBeenCalledTimes(1);
+  expect(container.innerHTML).not.toContain(KEY);
+  const cached = JSON.stringify([
+    client.getQueryCache().getAll().map((q) => [q.queryKey, q.state.data]),
+    client.getMutationCache().getAll().map((m) => m.state.variables),
+  ]);
+  expect(cached).not.toContain(KEY);
+  expect(set).not.toHaveBeenCalled();
+  expect(document.cookie).toBe('');
+});
+
+test('key is cleared and never echoed when saving fails', async () => {
+  const api = mockApi({ saveLlmSettings: () => { throw new Error(`bad key ${KEY}`); } });
+  const { container } = renderWithApi(<Settings />, api);
+  fill();
+  await screen.findByRole('alert');
+  expect(keyInput().value).toBe('');
+  expect(container.innerHTML).not.toContain(KEY);
+});
+
+test('shows the masked key from the server, tests the connection and deletes the key', async () => {
+  const api = mockApi({
+    getLlmSettings: () => ({ hasKey: true, baseUrl: 'http://x/v1', model: 'm1', apiKeyMasked: 'sk-…7890' }),
+    testLlm: () => ({ ok: false, error: '401 Unauthorized' }),
+  });
+  renderWithApi(<Settings />, api);
+  await screen.findByText('sk-…7890');
+  expect((screen.getByLabelText('Base URL') as HTMLInputElement).value).toBe('http://x/v1');
+  expect(keyInput().value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra kết nối' }));
+  await screen.findByText(/401 Unauthorized/);
+  fireEvent.click(screen.getByRole('button', { name: 'Xoá key' }));
+  await waitFor(() => expect(api.deleteLlmSettings).toHaveBeenCalled());
+});
+
+test('shows the Ollama hint', () => {
+  renderWithApi(<Settings />, mockApi());
+  expect(screen.getByText('http://host.docker.internal:11434/v1')).toBeTruthy();
+});
