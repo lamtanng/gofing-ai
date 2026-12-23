@@ -67,3 +67,14 @@ test('output always satisfies NluOutputSchema limits', async () => {
 });
 test('a place starting with "Đ…" after "tới" is a landmark ("Đầm Sen" folds to "dam", not "da")', () =>
   expect(ruleParse('so sánh quãng đường tới Đầm Sen').places_raw).toEqual(['Đầm Sen']));
+
+// Final review: bare "căn N" references and date-only patches.
+test('"căn N" without "thứ" is a reference; "căn 2 phòng ngủ" / "cần 3 căn" are not', () => {
+  expect(ruleParse('so sánh căn 1 và căn 2').refs.map((r) => r.index)).toEqual([0, 1]);
+  expect(ruleParse('đặt lịch xem căn 2 thứ 7').goals).toEqual(['book:ref:2']);
+  expect(ruleParse('tìm căn 2 phòng ngủ').refs).toEqual([]);
+  expect(ruleParse('mình cần 3 căn ở Bình Thạnh').refs).toEqual([]);
+  expect(ruleParse('căn 2pn Phú Nhuận').refs).toEqual([]);
+});
+test('a viewing date/time alone does not start a new search', () =>
+  expect(ruleParse('hẹn xem căn thứ 1 vào chủ nhật').goals).toEqual(['book:ref:1']));

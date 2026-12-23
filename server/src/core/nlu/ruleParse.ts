@@ -19,6 +19,10 @@ const DATE = /(?<!(?:can|cai|tin|so)\s)\b(?:(?:thu\s*(?:[2-7]|hai|ba|tu|nam|sau|
 const CLOCK = /(?<![\w.,])\d{1,2}\s*(?:h|g|gio)\s*(?:\d{2})?(?:\s+(?:sang|trua|chieu|toi))?(?![a-z\d])/;
 const PART_OF_DAY = /\b(?:buoi\s+)?(?:sang|trua|chieu)\b/;
 const REF = /\b(?:can|cai|tin)\s+(?:thu|so)\s+(\d{1,2}|nhat|hai|ba|tu|nam)\b/g;
+// Bare 'căn 2' (digits only), unless it is a size/price/count ('căn 2 phòng ngủ', 'căn 2pn'); checked on the accented text
+// so 'cần 3 căn' (need 3 flats) is not read as 'căn 3'.
+const REF_BARE = /\b(?:can|cai)\s+(\d{1,2})(?![\d.,])(?!\s*(?:phong|pn|p\b|ngu|m2|m\b|tr\b|trieu|cu\b|can\b|nha\b|ho\b|tang|lau))/g;
+const SEARCH_KEYS = new Set(['areas', 'budget_max_vnd', 'budget_min_vnd', 'bedrooms', 'size_min_m2', 'pet', 'landmark']);
 
 export function ruleParse(text: string): NluOutput {
   const orig = canonicalText(text).slice(0, 600);
@@ -95,9 +99,14 @@ export function ruleParse(text: string): NluOutput {
     const n = /^\d+$/.test(m[1]) ? Number(m[1]) : m[1] === 'nhat' ? 1 : NUM_WORD[m[1]];
     if (n >= 1 && refs.length < 5) refs.push({ raw: cut({ start: m.index!, end: m.index! + m[0].length }), index: n - 1 });
   }
+  for (const m of f.matchAll(REF_BARE)) {
+    if (!/^(?:căn|cái)$/i.test(orig.slice(m.index!, m.index! + 3).normalize('NFC')) || refs.some((r) => r.index === Number(m[1]) - 1)) continue;
+    if (Number(m[1]) >= 1 && refs.length < 5) refs.push({ raw: cut({ start: m.index!, end: m.index! + m[0].length }), index: Number(m[1]) - 1 });
+  }
+  refs.sort((a, b) => orig.indexOf(a.raw) - orig.indexOf(b.raw));
 
   const goals: string[] = [];
-  if (patch.length || /\btim\b/.test(f)) goals.push('search');
+  if (patch.some((p) => SEARCH_KEYS.has(p.key)) || /\btim\b/.test(f)) goals.push('search');
   const rank = /\b(?:chon|top|loc ra|lay)\s+(\d{1,2}|hai|ba|bon|nam)\s*(?:can|cai)?\b/.exec(f);
   if (rank) goals.push(`rank:${/^\d+$/.test(rank[1]) ? Number(rank[1]) : NUM_WORD[rank[1]]}`);
   const distance = /quang duong|khoang cach|bao xa|di bao lau/.test(f);
