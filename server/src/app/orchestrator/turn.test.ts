@@ -683,3 +683,66 @@ test('a distance question with the place already known uses it', async () => {
   const r = await withNlu({ intent: 'compare', goals: ['distance:landmark'] }).handleTurn({ text: 'căn nào gần hơn vậy' });
   expect(textOf(r.blocks)).toMatch(/^Quãng đường ước tính tới Chợ Bến Thành/);
 });
+
+// ---- distance to every place the model lists; the question never rewrites the search criteria ----
+const PN_LIST = 'tìm căn 2 phòng ngủ ở Phú Nhuận tối đa 13 triệu nuôi mèo';
+const askDistance = (places_raw: string[], text: string, o2: Partial<NluOutput> = {}) => withNlu({ intent: 'compare', goals: ['compare'], places_raw, ...o2 }).handleTurn({ text });
+test('two places with data: the distances to both, each nearest first, no composer call', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: PN_LIST })).blocks).map((l: any) => l.id);
+  const text = textOf((await askDistance(['quận 1', 'sân bay'], 'căn nào tới quận 1 hoặc sân bay gần hơn')).blocks);
+  const [a, b] = text.split('Sân bay Tân Sơn Nhất');
+  for (const id of ids) { expect(a).toContain(`${id} ≈`); expect(b).toContain(`${id} ≈`); }
+  expect(a).toContain('Chợ Bến Thành'); expect(modelSaw.reqs.some((x) => x.agent === 'composer')).toBe(false);
+});
+test('one place with data and one without: the known one is answered, the other is said to be missing, in any order', async () => {
+  for (const places of [['quận 1', 'thủ đức'], ['thủ đức', 'quận 1']]) {
+    briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: PN_LIST });
+    const r = await askDistance(places, `căn nào tới ${places.join(' hoặc ')} gần hơn`);
+    expect(textOf(r.blocks)).toMatch(/^Quãng đường ước tính tới Chợ Bến Thành.*L002 ≈ [\d,]+ km.*Chưa có dữ liệu địa điểm "thủ đức"/);
+    expect(modelSaw.reqs.some((x) => x.agent === 'composer')).toBe(false);
+  }
+});
+test('a distance question keeps the place the user searches near', async () => {
+  await o.handleTurn({ text: `${PN_LIST}, gần quận 1` }); expect(briefRepo.load('R1').landmark).toMatchObject({ value: 'P01', status: 'confirmed' });
+  const r = await askDistance(['sân bay'], 'căn nào tới sân bay gần hơn');
+  expect(textOf(r.blocks)).toMatch(/tới Sân bay Tân Sơn Nhất/); expect(listingsOf(r.blocks).every((l: any) => l.distance.place_id === 'P02')).toBe(true);
+  expect(briefRepo.load('R1').landmark).toMatchObject({ value: 'P01', status: 'confirmed' }); expect(textOf(r.blocks)).not.toMatch(/đã đổi/);
+});
+test('how far one listing is: only that listing, and the list on screen stays usable', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: PN_LIST })).blocks).map((l: any) => l.id);
+  const r = await askDistance(['sân bay'], 'căn 2 cách sân bay bao xa', { intent: 'ask_listing_info', goals: [], refs: [{ raw: 'căn 2', index: 1 }] });
+  expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual([ids[1]]); expect(textOf(r.blocks)).toMatch(new RegExp(`tới Sân bay Tân Sơn Nhất: ${ids[1]} ≈ [\\d,]+ km`));
+  expect(textOf((await o.handleTurn({ text: 'căn thứ 3' })).blocks)).toContain(ids[2]);
+});
+
+// ---- a listing keeps its price warning on every path ----
+const STALE_ASK = /giá hiện tại.*còn trống không.*phí liên quan/;
+test('choosing or messaging about a listing with an old price keeps the label and asks the owner for the current price', async () => {
+  const pick = async () => { briefRepo.save('R1', {}); o.newSession(); return listingsOf((await o.handleTurn({ text: PN_LIST })).blocks).findIndex((l: any) => l.id === 'L010') + 1; };
+  const chosen = await o.handleTurn({ text: `căn thứ ${await pick()}` });
+  expect(listingsOf(chosen.blocks)[0]).toMatchObject({ id: 'L010', labels: { stale_price: true, budget_status: 'unconfirmed' } });
+  const booked = await o.handleTurn({ quick_reply: { question_id: questionOf(chosen.blocks).id, value: '2026-12-19' } });
+  expect(cardsOf(booked.blocks).find((c: any) => c.action === 'send_message').params.text).toMatch(STALE_ASK);
+  const n = await pick();
+  const draft = await withNlu({ intent: 'draft_message', refs: [{ raw: `căn ${n}`, index: n - 1 }] }).handleTurn({ text: `soạn tin cho chủ căn ${n}` });
+  expect(cardsOf(draft.blocks)[0].params.text).toMatch(STALE_ASK);
+});
+
+// ---- the hour the user asked for is not free ----
+test('an hour that is not free is answered as such, with the free slots of that day and the next one', async () => {
+  const at = listingsOf((await o.handleTurn({ text: PN_LIST })).blocks).findIndex((l: any) => l.id === 'L010') + 1;
+  await o.handleTurn({ text: `căn thứ ${at}` });
+  const r = await o.handleTurn({ text: 'vào T7 tuần này 18h đc k' });
+  expect(textOf(r.blocks)).toMatch(/L010 không có lịch trống lúc 18:00 ngày T7 19\/12/);
+  const q = questionOf(r.blocks); expect(q.text).not.toMatch(/mấy giờ/); expect(q.options.map((x: any) => x.label)).toEqual(['T7 19/12 15:30', 'T7 26/12 10:00']);
+  const next = await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[1].value } });
+  expect(bookCardOf(next.blocks).params).toMatchObject({ listing_id: 'L010', slot: '2026-12-26T10:00:00+07:00' });
+});
+
+test('the model cannot be reached while reading a message: the user is told', async () => {
+  const llm = { call: async () => ({ ok: false as const, error: 'http_429: slow down', call_id: 'c1', call_ids: ['c1'] }) };
+  const app = createOrchestrator({ db, svc, gate, llm: llm as any, tools: createTools({ svc, gate, now: () => NOW, bookedKeys: createCommitLogRepo(db).bookedKeys }), telemetry: tel, clock: () => NOW, viewer: () => viewer, secret: 'secret' });
+  const r = await app.handleTurn({ text: PN_LIST });
+  expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
+  expect(r.blocks.filter((b: any) => b.type === 'notice' && /Không gọi được model/.test(b.text))).toHaveLength(1);
+});

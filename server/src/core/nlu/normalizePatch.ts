@@ -53,14 +53,16 @@ const plausibleRent = (v: unknown): v is number => typeof v === 'number' && v >=
  * normalize cleanly is reported as vague instead of guessed; unknown landmarks go to noDataPlaces.
  * For areas, budget and pet the model may add its own `value`. Code checks it and uses it only for what the rules cannot
  * read in the span ("Thảo Điền", "chục triệu"); such items become 'inferred' and their keys are listed in `guessed`.
+ * `places`: ids of EVERY known place named, in order; the `landmark` criterion itself holds only the first.
  * `exclude`: districts the user ruled out; they are never part of the stated areas.
  */
-export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { items: BriefPatchItem[]; vague: Vague[]; noDataPlaces: string[]; guessed: BriefKey[]; exclude: string[] } {
+export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { items: BriefPatchItem[]; vague: Vague[]; noDataPlaces: string[]; places: string[]; guessed: BriefKey[]; exclude: string[] } {
   const exclude = [...new Set((nlu.exclude_areas ?? []).flatMap(areasIn))];
   const wanted = (areas: string[]) => areas.filter((a) => !exclude.includes(a));
   const items: BriefPatchItem[] = [];
   const vague: Vague[] = [...nlu.vague];
   const noDataPlaces: string[] = [];
+  const named: string[] = [];
   const guessed: BriefKey[] = [];
   const pushGuess = (key: BriefKey, value: unknown, raw: string) => {
     if (items.some((i) => i.key === key)) return;
@@ -132,9 +134,9 @@ export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { it
 
   for (const { raw, mode } of landmarkRaws) {
     const r = resolvePlace(raw, places);
-    if ('place_id' in r) push('landmark', r.place_id, mode, raw);
+    if ('place_id' in r) { push('landmark', r.place_id, mode, raw); if (!named.includes(r.place_id)) named.push(r.place_id); }
     else if (!noDataPlaces.includes(raw)) noDataPlaces.push(raw);
   }
   // A value read cleanly is not also asked about ("thứ 7" in both patch and vague).
-  return { items, vague: vague.filter((v) => !items.some((i) => i.key === v.key)), noDataPlaces, guessed, exclude };
+  return { items, vague: vague.filter((v) => !items.some((i) => i.key === v.key)), noDataPlaces, places: named, guessed, exclude };
 }
