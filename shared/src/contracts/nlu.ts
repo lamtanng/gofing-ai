@@ -19,6 +19,14 @@ const PatchValueSchema = z.union([z.array(z.string().max(40)).max(10), z.enum(['
 export const REF_WAYS = ['current', 'order', 'owner', 'all', 'other'] as const;
 
 /**
+ * What a question about a listing asks for: reaching the owner (the phone number), the rent, pets, anything else (an
+ * amenity is read from the words of the question by code, which knows the ones a listing can have). The model labels the topic; code answers it from the listing's fields. A wrong label gives a true answer to
+ * another question, never a wrong fact.
+ */
+export const INFO_TOPICS = ['contact', 'price', 'pet', 'other'] as const;
+export type InfoTopic = (typeof INFO_TOPICS)[number];
+
+/**
  * Model output for understanding a free-form message. `raw` is the user's own words; code normalizes it.
  * Lists the model leaves out are empty: asking again would cost a whole second call for nothing. Only `intent` is required.
  */
@@ -38,6 +46,8 @@ export const NluOutputSchema = z.object({
   exclude_areas: z.array(z.string().max(40)).max(10).optional().catch(undefined),
   /** 1-based number of the pending question's option the user chose. Only a proposal: code checks it is on the list. */
   answer: z.number().int().min(1).optional().catch(undefined),
+  /** ask_listing_info only: the topic of the question. */
+  topic: z.enum(INFO_TOPICS).optional().catch(undefined),
 });
 export type NluOutput = z.infer<typeof NluOutputSchema>;
 

@@ -40,3 +40,8 @@ test('a reference says how the listing is pointed at; an unknown way is dropped 
   expect(odd.refs).toEqual([{ raw: 'căn này' }]);
 });
 test('cancel is an intent of its own', () => { expect(NluOutputSchema.safeParse({ intent: 'cancel' }).success).toBe(true); });
+test('topic: what a question about a listing is about; an unknown topic is dropped without rejecting the output', () => {
+  const parse = (topic: unknown) => NluOutputSchema.parse({ intent: 'ask_listing_info', topic }).topic;
+  for (const topic of ['contact', 'price', 'pet', 'other']) expect(parse(topic)).toBe(topic);
+  expect(parse('horoscope')).toBeUndefined(); expect(parse(3)).toBeUndefined();
+});
