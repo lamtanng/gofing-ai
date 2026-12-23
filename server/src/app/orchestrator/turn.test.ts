@@ -20,10 +20,10 @@ const data = JSON.parse(readFileSync(new URL('../../../../data/sample.json', imp
 
 let db: Db; let o: ReturnType<typeof createOrchestrator>; let tel: ReturnType<typeof createTelemetry>;
 let briefRepo: ReturnType<typeof createBriefRepo>; let gate: ReturnType<typeof createActionGate>;
-let viewer: Viewer;
+let viewer: Viewer; let svc: ReturnType<typeof createListingService>;
 beforeEach(() => {
   db = openDb(':memory:');
-  const svc = createListingService(db, 'secret');
+  svc = createListingService(db, 'secret');
   importDataset(svc, data, 'replace', { onReplace() {} });
   tel = createTelemetry(db, { now: () => NOW });
   const keys = createKeyStore();
@@ -444,4 +444,68 @@ test('one criterion is enough to search provisionally; a viewing date alone is n
   expect(listingsOf((await withNlu({ intent: 'search', goals: ['search'], patch: [{ key: 'bedrooms', raw: '2 phòng ngủ', mode: 'explicit' }] }).handleTurn({ text: 'tìm nhà 2 phòng ngủ' })).blocks).length).toBeGreaterThan(0);
   briefRepo.save('R1', {}); o.newSession();
   expect(listingsOf((await withNlu({ intent: 'search', goals: ['search'], patch: [{ key: 'viewing_date', raw: 'thứ 7 này', mode: 'explicit' }] }).handleTurn({ text: 'thứ 7 này đi xem nhà' })).blocks)).toEqual([]);
+});
+
+// ---- changing the viewing day or time while a booking card is pending ----
+const pendingBooking = () => gate.listPending().find((c) => c.action === 'book_viewing') as any;
+const pendingMessage = () => gate.listPending().find((c) => c.action === 'send_message') as any;
+test.each([['click', { quick: 'new' }], ['words', { text: 'ừ thứ 3' }]])('a new day replaces the booking card (%s): the old one cannot be confirmed, the edited message is kept', async (_n, a: any) => {
+  await o.handleTurn({ text: SAMPLE });
+  const old = pendingBooking();
+  gate.edit(pendingMessage().id, { text: `${pendingMessage().params.text} Em có xe máy.` });
+  const q = questionOf((await o.handleTurn({ text: 'à đổi sang thứ 3 nha' })).blocks);
+  expect(q.id).toBe('conflict:viewing_date'); expect(pendingBooking().id).toBe(old.id); // not decided yet
+  const r = await o.handleTurn(a.quick ? { quick_reply: { question_id: q.id, value: a.quick } } : { text: a.text });
+  expect(gate.execute(old.id, old.token)).toEqual({ ok: false, reason: 'cancelled' });
+  expect(textOf(r.blocks)).toMatch(/huỷ thẻ/); expect(cardsOf(r.blocks)).toHaveLength(2);
+  expect(pendingBooking().params).toMatchObject({ listing_id: old.params.listing_id, slot: '2026-12-22T19:00:00+07:00' });
+  expect(pendingMessage().params.text).toMatch(/Em có xe máy\./); expect(pendingMessage().params.text).toContain('T3 22/12 19:00'); expect(pendingMessage().params.text).not.toContain('19/12');
+});
+test('the new day has no free slot: the old card is gone and other options are offered', async () => {
+  await o.handleTurn({ text: SAMPLE }); const old = pendingBooking();
+  const q = questionOf((await o.handleTurn({ text: 'à đổi sang chủ nhật nha' })).blocks);
+  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'new' } });
+  expect(gate.execute(old.id, old.token)).toEqual({ ok: false, reason: 'cancelled' });
+  expect(textOf(r.blocks)).toMatch(/huỷ thẻ/); expect(questionOf(r.blocks).id).toBe(`best_no_slot:${old.params.listing_id}`); expect(gate.listPending()).toEqual([]);
+});
+test('keeping the old day keeps the card', async () => {
+  await o.handleTurn({ text: SAMPLE }); const old = pendingBooking();
+  const q = questionOf((await o.handleTurn({ text: 'à đổi sang chủ nhật nha' })).blocks);
+  await o.handleTurn({ quick_reply: { question_id: q.id, value: 'old' } });
+  expect(pendingBooking()?.id).toBe(old.id);
+});
+test('a new time re-books the same listing at that time; a booking without a message stays without one', async () => {
+  await o.handleTurn({ text: SAMPLE }); const old = pendingBooking(); gate.cancel(pendingMessage().id);
+  const later = data.listings.find((l: any) => l.id === old.params.listing_id).viewing_slots.find((s: string) => s.startsWith('2026-12-19') && s !== old.params.slot);
+  await o.handleTurn({ text: `${Number(later.slice(11, 13))}h nhé bạn` });
+  expect(pendingBooking().params).toMatchObject({ listing_id: old.params.listing_id, slot: later }); expect(pendingBooking().id).not.toBe(old.id);
+  expect(pendingMessage()).toBeUndefined();
+});
+
+// ---- "Có căn nào mới không?" ----
+const NEW_Q = 'Có căn nào mới không?';
+const addListing = (id: string, over: Record<string, unknown>) => importDataset(svc, { listings: [{ ...data.listings.find((l: any) => l.id === 'L012'), id, lat: 10.83, lng: 106.72, contact: { owner_id: `U-${id}`, name: 'Anh Test', phone: '0900000000' }, ...over }] }, 'append', { onReplace() {} });
+test('listings that were already there are not "new", even if not shown before', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  o.newSession();
+  const r = await o.handleTurn({ text: NEW_Q });
+  expect(textOf(r.blocks)).toMatch(/^Chưa có căn mới/); expect(questionOf(r.blocks)).toBeUndefined();
+  const rest = listingsOf(r.blocks).map((l: any) => l.id);
+  expect(rest.filter((id: string) => shown.includes(id))).toEqual([]);
+  if (rest.length) expect(textOf(r.blocks)).toContain(`${rest.length} căn`);
+});
+test('a listing loaded after the last search is new whatever its posting date, once; a repost of a known home is not', async () => {
+  await o.handleTurn({ text: SEARCH });
+  addListing('L901', { posted_at: '2026-11-01T08:00:00+07:00' });
+  const known = data.listings.find((l: any) => l.id === 'L012');
+  importDataset(svc, { listings: [{ ...known, id: 'L902', posted_at: '2026-12-16T08:00:00+07:00' }] }, 'append', { onReplace() {} });
+  const r = await o.handleTurn({ text: NEW_Q });
+  expect(textOf(r.blocks)).toMatch(/^Có 1 căn mới/); expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual(['L901']);
+  expect(textOf((await o.handleTurn({ text: NEW_Q })).blocks)).toMatch(/^Chưa có căn mới/);
+});
+test('asked before any search, it just searches; nothing new keeps the current list usable', async () => {
+  expect(textOf((await o.handleTurn({ text: NEW_Q })).blocks)).toMatch(/^Mình đang có \d+ căn/);
+  await o.handleTurn({ text: 'tìm căn Thủ Đức 2 phòng ngủ tối đa 8 triệu' });
+  expect(listingsOf((await o.handleTurn({ text: NEW_Q })).blocks)).toEqual([]);
+  expect(textOf((await o.handleTurn({ text: 'căn thứ 1' })).blocks)).toContain('L023');
 });

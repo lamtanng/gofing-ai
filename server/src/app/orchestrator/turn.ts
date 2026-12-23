@@ -219,8 +219,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.question = pickQuestion([{ kind: 'missing_required', key }], data);
   }
 
-  /** Book a specific listing (select / ref / quick reply), drafting the message with the template (0 tokens). */
-  function bookListing(t: Turn, id: string, slot: string | null, others: string[]) {
+  /** Book a specific listing (select / ref / quick reply), drafting the message with the template (0 tokens) unless one is given (null = none). */
+  function bookListing(t: Turn, id: string, slot: string | null, others: string[], message?: string | null) {
     const date = slot ? slot.slice(0, 10) : viewingDate(t.brief);
     const l = d.svc.byId(id);
     if (!l) return;
@@ -235,8 +235,31 @@ export function createOrchestrator(d: OrchestratorDeps) {
       return;
     }
     const v = d.svc.toView(l, t.viewer);
-    const msg = templateComposer({ top: [toComposerCard(v)], best: id, owner_name: v.contact.name, ask: askItems(t, v) }).message;
+    const msg = message !== undefined ? message : templateComposer({ top: [toComposerCard(v)], best: id, owner_name: v.contact.name, ask: askItems(t, v) }).message;
     createCards(t, id, chosen, msg);
+  }
+
+  /**
+   * The viewing day or time changed while a booking card was pending: that card must not stay confirmable. Cancels it
+   * (and its message) and returns what it was for, so the same listing can be offered at the new time.
+   */
+  function dropOutdatedBooking(t: Turn, before: Brief): { id: string; message: string | null } | null {
+    if ((['viewing_date', 'viewing_time'] as const).every((k) => sameValue(valueOf(before, k), valueOf(t.brief, k)))) return null;
+    const pending = d.gate.listPending();
+    const card = pending.find((c) => c.action === 'book_viewing');
+    if (!card) return null;
+    const message = pending.find((c) => c.action === 'send_message' && c.linked_to === card.id)?.params.text_template;
+    d.gate.cancel(card.id);
+    return { id: String(card.params.listing_id), message: typeof message === 'string' ? message : null };
+  }
+
+  /** Run a turn's goals; when only the viewing time of a pending booking changed, re-book that listing instead. */
+  async function runOrRebook(t: Turn, before: Brief, goals: string[], run: () => Promise<void> | void) {
+    const old = dropOutdatedBooking(t, before);
+    const homeChanged = HOME_KEYS.some((k) => !sameValue(valueOf(before, k), valueOf(t.brief, k)));
+    if (!old || homeChanged || goals.some((g) => g.startsWith('book'))) await run();
+    else bookListing(t, old.id, null, t.session.last_results, old.message);
+    if (old) t.out.text = [COPY.booking_replaced, t.out.text].filter(Boolean).join(' ');
   }
 
   // ---------- flows ----------
@@ -325,14 +348,22 @@ export function createOrchestrator(d: OrchestratorDeps) {
   }
 
   function newListingsFlow(t: Turn) {
-    const seen = new Set(briefs.getState(t.viewer.user_id).seen_ids);
+    const { seen_ids, last_search_at } = briefs.getState(t.viewer.user_id);
+    const missing = REQUIRED_FOR_SEARCH.some((k) => valueOf(t.brief, k) == null);
+    if (!last_search_at) { searchFlow(t, SEARCH_SHOW, missing); return; } // no earlier search to compare with
+    const seen = new Set(seen_ids); const known = new Set(briefs.knownIds(t.viewer.user_id) ?? d.svc.all().map((l) => l.id));
     const s = search(t);
-    const fresh = s.ranked.filter((r) => !seen.has(r.listing.id)).slice(0, SEARCH_SHOW);
-    const vs = views(t, s, fresh);
+    // A home is new when none of its postings existed at the last search, or it was posted since (never "in the future").
+    const postedSince = (id: string) => { const at = Date.parse(d.svc.byId(id)?.posted_at ?? ''); return at > Date.parse(last_search_at) && at <= t.now.getTime(); };
+    const postings = (r: Ranked) => s.groups.get(r.listing.id)?.merged_ids ?? [r.listing.id];
+    const fresh = s.ranked.filter((r) => postings(r).every((id) => !known.has(id) || postedSince(id)));
+    const unseen = s.ranked.filter((r) => !postings(r).some((id) => seen.has(id)));
+    const vs = views(t, s, (fresh.length ? fresh : unseen).slice(0, SEARCH_SHOW));
     t.out.listings = vs;
-    t.shown = vs.map((v) => v.id);
+    if (vs.length) t.shown = vs.map((v) => v.id); // nothing to show: the list the user already has stays usable
     t.searched = true;
-    if (!s.ranked.length) noResults(t); else t.out.text = vs.length ? fill(COPY.new_found, { n: vs.length }) : COPY.new_none;
+    if (!s.ranked.length) noResults(t);
+    else t.out.text = fresh.length ? fill(COPY.new_found, { n: fresh.length }) : unseen.length ? fill(COPY.new_none_unseen, { n: unseen.length }) : COPY.new_none;
   }
 
   async function planFlow(t: Turn, plan: Plan, nlu: NluOutput, nluTokens: number) {
@@ -590,13 +621,16 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const resume = pending!.resume_goals;
       if (next === 'search' && BRIEF_KEYS.some((k) => t.brief[k]?.pending_conflict)) {
         t.resume = resume ?? []; t.out.text = COPY.conflict_hold; // another conflict is still open: it is asked next
-      } else if (next === 'search' && resume) {
-        await runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], ['areas']); // the settled criteria count as changed
-      } else if (next === 'search') searchFlow(t);
+      } else if (next === 'search') {
+        await runOrRebook(t, before, resume ?? [], () => (resume
+          ? runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], ['areas']) // the settled criteria count as changed
+          : searchFlow(t)));
+      }
       else if (next === 'compare') await compareFlow(t, []);
     } else if (nlu && norm) {
       // The user did state a guessed value ("chục triệu"): against a saved criterion it must raise the old/new question, not be ignored.
       const saved = (key: BriefKey) => ['confirmed', 'stale'].includes(t.brief[key]?.status ?? '');
+      const before = t.brief;
       const asked = askedKeys(t, pending);
       const items = norm.items.map((i) => (norm.guessed.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i))
         .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
@@ -623,7 +657,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
       // A conflict with the saved brief: run nothing on stale values; ask once, hold the goals (spec §8.4 replan_if).
       if (applied.conflicts.length) { t.resume = nlu.goals; t.out.text = COPY.conflict_hold; }
-      else await runGoals(t, nlu, nluIds, applied.changed);
+      else { const n = nlu; await runOrRebook(t, before, n.goals, () => runGoals(t, n, nluIds, applied.changed)); }
       // What was asked comes first: a place without data is the answer, not a footnote under the listings.
       if (t.noPlace.length) t.out.text = [...t.noPlace.map((raw) => fill(COPY.no_place, { raw })), t.out.text].filter(Boolean).join(' ');
     }
@@ -639,7 +673,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.out.question = t.question ?? null;
 
     briefs.save(viewer.user_id, t.brief);
-    if (t.searched) briefs.recordSearch(viewer.user_id, t.shown ?? [], now.toISOString());
+    if (t.searched) briefs.recordSearch(viewer.user_id, t.shown ?? [], now.toISOString(), d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id));
     sessions.update(session.id, {
       ...(t.shown && { last_results: t.shown }),
       ...(t.focus !== undefined && { focus_listing_id: t.focus }),
