@@ -55,8 +55,6 @@ const SEARCH_SHOW = 5;
 const DEFAULT_N = 3;
 /** The label stands in for goals when the model leaves them empty. */
 const GOAL_OF: Partial<Record<NluOutput['intent'], string>> = { compare: 'compare', draft_message: 'draft_message:best', book: 'book:best' };
-/** "căn này", "căn đó": the listing in focus. */
-const DEICTIC = /\b(?:nay|do|ay|kia)\b/;
 /** pending_question.resume_goals entry: the listing question to answer once the user picks a listing. */
 const INFO_GOAL = 'info:';
 /** Intents that never answer the pending question, whatever number the model attached. */
@@ -829,7 +827,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const wanted = new Set([nlu.intent, ...nlu.goals.map((x) => x.split(':')[0])]);
       const onlyAsks = session.last_results.length > 0 && (wanted.has('distance') || (wanted.has('compare') && !wanted.has('search') && !wanted.has('refine')))
         && !['rank', 'book', 'draft_message'].some((x) => wanted.has(x));
-      const items = norm.items.map((i) => (i.key === 'landmark' && onlyAsks ? { ...i, mode: 'inferred' as const } : i)).map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true } : i))
+      const items = norm.items.map((i) => (i.key === 'landmark' && onlyAsks ? { ...i, mode: 'inferred' as const } : i))
+        .map((i) => (norm.rewritten.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i)) // the user did say it: it replaces the saved value
+        .map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true } : i))
         .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
       const applied = applyPatch(t.brief, items, now);
       t.brief = applied.brief;
@@ -846,12 +846,14 @@ export function createOrchestrator(d: OrchestratorDeps) {
         if (!it) continue;
         const shown = displayValue(key, it.value, it.raw, now);
         const said = key === 'areas' && norm.exclude.length ? fill(COPY.value_except, { value: shown, excluded: norm.exclude.join(', ') }) : shown;
-        assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : said}`);
+        assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) || norm.rewritten.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : said}`);
       }
       t.noPlace = norm.noDataPlaces;
       t.places = norm.places;
+      // A day that cannot be read ("31/2", "qua Tết") is said so instead of being dropped in silence.
+      for (const v of norm.vague) if (v.key === 'viewing_date' && !resolveDateTime(v.raw, now)?.date) t.out.notices.push({ level: 'warn', text: fill(COPY.date_unread, { raw: v.raw.replace(/\?/g, '') }) });
       for (const ref of nlu.refs) {
-        const known = ref.index !== undefined ? !!session.last_results[ref.index] : (!!focusOf(t) || session.last_results.length === 1) && DEICTIC.test(fold(ref.raw));
+        const known = ref.index !== undefined ? !!session.last_results[ref.index] : !!focusOf(t) || session.last_results.length === 1; // no number said: the listing in focus, else ask
         if (!known) t.unresolvedRefs.push(ref.raw);
       }
 

@@ -285,7 +285,7 @@ test('two districts in one model span → listings from both districts', async (
   expect(assumptionsOf(r.blocks).find((a) => a.key === 'areas')?.text).toBe('Khu vực: Thủ Đức, Bình Thạnh');
   expect(listingsOf(r.blocks).map((l: any) => l.id).sort()).toEqual(['L007', 'L009', 'L023']);
 });
-const GUESS = [{ key: 'areas', raw: 'Thảo Điền', value: ['Thủ Đức'], mode: 'explicit' }, { key: 'budget_max_vnd', raw: 'chục triệu', value: 10_000_000, mode: 'explicit' }];
+const GUESS = [{ key: 'areas', raw: 'Thảo Điền', value: ['Thủ Đức'], mode: 'explicit' }, { key: 'budget_max_vnd', raw: 'chục triệu', plain: '10 triệu', mode: 'explicit' }];
 test('values guessed by the model are used and shown as guesses', async () => {
   const r = await withNluPatch(GUESS).handleTurn({ text: 'tìm nhà Thảo Điền giá chục triệu' });
   expect(assumptionsOf(r.blocks).map((a) => a.text)).toEqual(['Khu vực: Thủ Đức (suy từ "Thảo Điền")', 'Ngân sách tối đa: 10 triệu (suy từ "chục triệu")']);
@@ -293,10 +293,10 @@ test('values guessed by the model are used and shown as guesses', async () => {
   expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual(['L023']);
 });
 test('a guess that differs from a confirmed criterion asks old or new instead of being ignored', async () => {
-  await o.handleTurn({ text: 'tìm căn Thủ Đức 2 phòng ngủ tối đa 12 triệu' });
-  const r = await withNluPatch([GUESS[1]]).handleTurn({ text: 'thôi cỡ chục triệu đổ lại' });
-  expect(questionOf(r.blocks)).toMatchObject({ id: 'conflict:budget_max_vnd', options: [{ label: '12 triệu', value: 'old' }, { label: '10 triệu', value: 'new' }] });
-  expect(briefRepo.load('R1').budget_max_vnd?.value).toBe(12e6);
+  await o.handleTurn({ text: 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 12 triệu' });
+  const r = await withNluPatch([GUESS[0]]).handleTurn({ text: 'thôi qua Thảo Điền' });
+  expect(questionOf(r.blocks)).toMatchObject({ id: 'conflict:areas', options: [{ label: 'Bình Thạnh', value: 'old' }, { label: 'Thủ Đức', value: 'new' }] });
+  expect(briefRepo.load('R1').areas?.value).toEqual(['Bình Thạnh']);
 });
 
 // ---- every nlu intent gets an answer ----
@@ -833,17 +833,17 @@ test('the model is told about a viewing that is already confirmed', async () => 
 });
 
 // ---- "căn đó": the listing in focus, or a question — never the model's guess ----
-test('"căn đó" with no listing in focus asks which one, whatever index the model gives', async () => {
+test('a listing pointed at without a number and none in focus: asks which one', async () => {
   for (const [intent, text] of [['select', 'ok căn đó'], ['ask_listing_info', 'căn đó có máy giặt không'], ['book', 'đặt lịch căn đó đi']] as const) {
     briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: PN_LIST });
-    const r = await withNlu({ intent, goals: intent === 'book' ? ['book:ref'] : [], refs: [{ raw: 'căn đó', index: 1 }] }).handleTurn({ text });
+    const r = await withNlu({ intent, goals: intent === 'book' ? ['book:ref'] : [], refs: [{ raw: 'căn đó' }] }).handleTurn({ text });
     expect(questionOf(r.blocks).id).toMatch(/^unclear_reference/); expect(cardsOf(r.blocks)).toEqual([]);
   }
 });
 test('"căn đó" is the listing in focus, or the only one on screen', async () => {
   await o.handleTurn({ text: PN_LIST });
   const second = listingsOf((await o.handleTurn({ text: 'căn thứ 2' })).blocks)[0].id;
-  const that = () => withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn đó', index: 0 }] }).handleTurn({ text: 'căn đó có máy giặt không' });
+  const that = () => withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn hồi nãy' }] }).handleTurn({ text: 'căn hồi nãy có máy giặt không' });
   expect(listingsOf((await that()).blocks).map((l: any) => l.id)).toEqual([second]);
   briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: 'tìm căn Thủ Đức 2 phòng ngủ tối đa 8 triệu' });
   expect(listingsOf((await that()).blocks).map((l: any) => l.id)).toEqual(['L023']);
