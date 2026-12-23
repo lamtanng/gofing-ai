@@ -1,4 +1,4 @@
-import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_SYSTEM, wrapData } from './prompts';
+import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_STATE_RULE, NLU_SYSTEM, wrapData } from './prompts';
 
 const approxTokens = (s: string) => Math.ceil(s.length / 3.2);
 test('nlu system prompt is short and states the data rule', () => {
@@ -32,4 +32,9 @@ test('composer prompt: use the facts given, prices are in the price field', () =
 });
 test('nlu prompt: "so với X" names a place to measure to, not an area to live in', () => {
   expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/); expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent compare, places_raw \["quận 5"\], không patch areas/);
+});
+test('nlu state rule: short, names the three fields, and says a message about the listings shown is not a search', () => {
+  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(110);
+  for (const s of ['state', 'list', 'focus', 'card', 'viewing_date']) expect(NLU_STATE_RULE).toContain(s);
+  expect(NLU_STATE_RULE).toMatch(/không có goal search/);
 });
