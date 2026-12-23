@@ -4,9 +4,10 @@ import { vi } from 'vitest';
 import { mockApi, renderWithApi } from '../test/utils';
 import { Toolbar } from './Toolbar';
 
-const setup = (api = mockApi()) => {
+const setup = (api = mockApi(), open = true) => {
   const onDataChanged = vi.fn();
   renderWithApi(<Toolbar onDataChanged={onDataChanged} />, api);
+  if (open) fireEvent.click(screen.getByRole('button', { name: /Công cụ giám khảo/ }));
   return { api, onDataChanged };
 };
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -56,7 +57,7 @@ test('task id, new session, and reset only after confirming', async () => {
 test('import sends the parsed file with the chosen mode and reports rejected records', async () => {
   const api = mockApi({ importData: () => ({ listings: 2, places: 1, errors: [{ index: 3, id: 'X', message: 'thiếu contact' }] }) });
   setup(api);
-  fireEvent.click(screen.getByLabelText('replace'));
+  fireEvent.click(screen.getByLabelText(/^Xoá hết rồi nạp/));
   const file = new File(['{"listings":[]}'], 'd.json', { type: 'application/json' });
   fireEvent.change(screen.getByLabelText('Nạp JSON'), { target: { files: [file] } });
   await screen.findByText(/thiếu contact/);
@@ -76,4 +77,16 @@ test('server errors are shown', async () => {
   change('Task ID', 'T1');
   click('Đặt task');
   await screen.findByText(/boom/);
+});
+
+test('judge tools are folded away until asked for; the current role, time and task stay in view', async () => {
+  const api = mockApi({ session: () => ({ viewer: { role: 'guest', user_id: 'u' }, task_id: 'T9', now: '2026-03-04T05:06:00+07:00' }) });
+  setup(api, false);
+  const toggle = screen.getByRole('button', { name: /Công cụ giám khảo/ });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  await waitFor(() => expect(toggle.textContent).toMatch(/guest.*04\/03\/2026 05:06.*T9/));
+  expect(screen.getByLabelText('Task ID').closest('[hidden]')).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByLabelText('Task ID').closest('[hidden]')).toBeNull();
 });

@@ -5,7 +5,7 @@ import { mockApi, renderWithApi } from './test/utils';
 
 test('has the four tabs and switches between them', async () => {
   renderWithApi(<App />, mockApi());
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Brief', 'Kế hoạch & Log', 'Cài đặt']);
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Nhu cầu', 'Kế hoạch & Log', 'Cài đặt']);
   fireEvent.click(screen.getByRole('tab', { name: 'Cài đặt' }));
   expect(await screen.findByText('Cài đặt model')).toBeTruthy();
 });
@@ -25,8 +25,14 @@ test('a role change clears the transcript, which may hold data shown to the prev
 
 test('brief and plan tabs show their screens', async () => {
   renderWithApi(<App />, mockApi());
-  fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Nhu cầu' }));
   expect(await screen.findByText('Search Brief')).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: 'Kế hoạch & Log' }));
   expect(await screen.findByText('Kế hoạch gần nhất')).toBeTruthy();
+});
+
+test('the header says which model is in use and leads to the settings', async () => {
+  renderWithApi(<App />, mockApi());
+  fireEvent.click(await screen.findByRole('button', { name: /Chưa nhập model/ }));
+  expect(await screen.findByText('Cài đặt model')).toBeTruthy();
 });
