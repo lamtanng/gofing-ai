@@ -70,3 +70,12 @@ test('save is atomic: a failing write keeps the previous brief', () => {
   expect(() => repo.save('R1', bad)).toThrow();
   expect(repo.load('R1')).toEqual(fullBrief);
 });
+test('known ids: the listings that existed at the last search; replaced each time, null before any search', () => {
+  const repo = createBriefRepo(openDb(':memory:'));
+  expect(repo.knownIds('R1')).toBeNull();
+  repo.recordSearch('R1', ['A'], NOW, ['A', 'B']); repo.recordSearch('R1', [], NOW, ['B', 'C']);
+  expect(repo.knownIds('R1')).toEqual(['B', 'C']);
+  repo.recordSearch('R1', ['C'], NOW); expect(repo.knownIds('R1')).toEqual(['B', 'C']);
+  repo.clearSeenAll(); expect(repo.knownIds('R1')).toEqual([]); // import replace: the whole stock is new
+  repo.clear('R1'); expect(repo.knownIds('R1')).toBeNull();
+});

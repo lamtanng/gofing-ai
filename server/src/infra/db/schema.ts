@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS brief_criteria (
   PRIMARY KEY (user_id, key)
 );
 CREATE TABLE IF NOT EXISTS user_state (user_id TEXT PRIMARY KEY, seen_ids_json TEXT NOT NULL DEFAULT '[]', last_search_at TEXT);
+-- its own table, not a column: databases created before it keep working
+CREATE TABLE IF NOT EXISTS user_known_listings (user_id TEXT PRIMARY KEY, ids_json TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -61,6 +63,6 @@ CREATE TABLE IF NOT EXISTS turns (
 `;
 
 export const ALL_TABLES = [
-  'app_state', 'listings', 'places', 'brief_criteria', 'user_state', 'sessions', 'messages', 'plans', 'subtasks',
+  'app_state', 'listings', 'places', 'brief_criteria', 'user_state', 'user_known_listings', 'sessions', 'messages', 'plans', 'subtasks',
   'confirmations', 'bookings', 'sent_messages', 'audit_log', 'llm_calls', 'turns',
 ] as const;
