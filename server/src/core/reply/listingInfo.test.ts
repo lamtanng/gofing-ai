@@ -1,5 +1,5 @@
 import type { ListingView } from '@gofind/shared/contracts';
-import { listingAnswer } from './listingInfo';
+import { listAnswer, listingAnswer } from './listingInfo';
 
 const view = (o: Partial<ListingView> = {}): ListingView => ({
   id: 'X1', title: 't', area: 'Gò Vấp', address_hint: '', lat: 0, lng: 0, price_vnd: 8_500_000, price_updated_at: '2026-12-10', bedrooms: 2, size_m2: 60,
@@ -26,4 +26,23 @@ test('anything else gets the known facts and says the rest is not in the listing
 test('a stale price is flagged; phone and description never enter the text', () => {
   const s = listingAnswer(view({ labels: { ...view().labels, stale_price: true } }), 'giá sao, cho xin số chủ nhà');
   expect(s).toMatch(/có thể đã thay đổi/); expect(s).not.toContain('0900000000'); expect(s).not.toContain('mô tả riêng');
+});
+
+// ---- the same question asked of several listings ----
+test('"căn nào cho nuôi thú cưng": the listings are grouped by what the data says, every id once', () => {
+  const vs = [view({ id: 'A1', pet_policy: 'cat_ok' }), view({ id: 'A2', pet_policy: 'none' }), view({ id: 'A3', pet_policy: 'cat_ok' }), view({ id: 'A4', pet_policy: 'unknown' }), view({ id: 'A5', pet_policy: 'all_ok' })];
+  const t = listAnswer(vs, 'căn nào cho nuôi thú cưng nữa?')!;
+  expect(t).toMatch(/^Trong 5 căn đang hiện: /);
+  expect(t).toMatch(/cho nuôi mèo: A1, A3/); expect(t).toMatch(/cho nuôi chó và mèo: A5/); expect(t).toMatch(/không nhận thú cưng: A2/); expect(t).toMatch(/chưa rõ chính sách thú cưng[^:]*: A4/);
+  for (const id of ['A1', 'A2', 'A3', 'A4', 'A5']) expect(t.split(id).length).toBe(2);
+  expect(t.indexOf('A1')).toBeLessThan(t.indexOf('A2')); // what allows pets comes first
+});
+test('an amenity asked of several listings: which state it and which do not', () => {
+  const vs = [view({ id: 'A1', feat: ['thang máy'] }), view({ id: 'A2', feat: [] }), view({ id: 'A3', feat: ['thang máy', 'chỗ để xe'] })];
+  const t = listAnswer(vs, 'căn nào có thang máy')!;
+  expect(t).toMatch(/có ghi thang máy: A1, A3/); expect(t).toMatch(/không ghi[^:]*thang máy[^:]*: A2/);
+});
+test('a question the listing fields cannot answer has no list answer', () => {
+  expect(listAnswer([view({ id: 'A1' }), view({ id: 'A2' })], 'căn nào ổn hơn')).toBeNull();
+  expect(listAnswer([view()], 'căn nào cho nuôi mèo')).toBeNull(); // one listing: answered as one listing
 });

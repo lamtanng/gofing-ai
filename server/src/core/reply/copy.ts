@@ -116,6 +116,9 @@ export const COPY = {
   info_pet_all: 'cho nuôi chó và mèo',
   info_pet_unknown: 'chưa rõ chính sách thú cưng, nên hỏi chủ nhà',
   info_price_stale: 'giá có thể đã thay đổi',
+  info_list: 'Trong {n} căn {which}: {groups}.',
+  info_list_shown: 'đang hiện',
+  info_list_asked: 'bạn hỏi',
   info_rest: 'Thông tin khác tin đăng không ghi rõ, bạn xem mô tả trên thẻ hoặc hỏi chủ nhà.',
 
   // --- quick-reply option labels ---
