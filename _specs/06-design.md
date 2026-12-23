@@ -526,6 +526,8 @@ NluOutput = {
 - Model **trích cụm gốc** ("12 củ", "thứ 7 này"). Ngày luôn do code tính.
 - **Bổ sung 23/12/2026 (user duyệt):** với `areas` (mảng quận) và `budget_*` (số đồng), model gửi kèm `value`. Code đọc `raw` trước; `value` chỉ bù phần code không đọc được, phải qua kiểm tra (quận có trong bảng, tiền trong khoảng hợp lý) và luôn là giả định `inferred`.
 - **Phân biệt khu vực và mốc địa điểm:** "ở/tại X" là `areas`, còn "tới/đến/gần X" là `landmark`. Quy tắc này nằm cả trong prompt lẫn rule.
+- **Bổ sung 23/12/2026 (user duyệt):** khi có model, cụm nào là mốc địa điểm do model nêu, không cần đứng sau "tới/đến/gần". Code chỉ kiểm tra dữ kiện: cụm có trong câu hoặc có trong `places`, không chỉ là từ so sánh, không trùng quận mà câu đó nêu là nơi muốn ở. Luật giới từ chỉ còn ở rule parser (khi không có model).
+- **Câu hỏi quãng đường về danh sách đang hiện** ("căn nào gần X hơn?") do code trả lời: xếp các căn từ gần đến xa và nêu km từng căn; mốc không có dữ liệu thì chỉ báo thiếu.
 
 ### 17.2 Schema của composer
 - Input là thẻ rút gọn, không có `title`, `description` hay SĐT:
