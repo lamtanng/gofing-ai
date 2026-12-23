@@ -77,8 +77,14 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function displayValue(key: BriefKey, v: unknown, raw: string | undefined, now: Date): string {
     switch (key) {
       case 'areas': return Array.isArray(v) ? v.join(', ') : String(v);
-      case 'budget_max_vnd': case 'budget_min_vnd': return typeof v === 'number' ? formatVnd(v) : String(v);
-      case 'bedrooms': return fill(COPY.value_bedrooms, { n: Number(v) });
+      case 'budget_max_vnd': case 'budget_min_vnd': {
+        if (typeof v !== 'number') return String(v);
+        const p = raw ? parseMoney(raw) : null; // "khoảng 15 triệu" is searched as ±10%: say so, or 16,5 looks like a misread
+        return p?.approx && p.min !== undefined && p.max !== undefined
+          ? fill(COPY.value_budget_approx, { value: formatVnd(v), said: formatVnd(Math.round((p.min + p.max) / 2)) }) : formatVnd(v);
+      }
+      case 'bedrooms': return raw && /người lớn|vợ chồng/i.test(raw)
+        ? fill(COPY.value_bedrooms_household, { n: Number(v), raw }) : fill(COPY.value_bedrooms, { n: Number(v) });
       case 'size_min_m2': return fill(COPY.value_size, { n: Number(v) });
       case 'pet': return (COPY as Record<string, string>)[`pet_${v}`] ?? String(v);
       case 'landmark': return placeName(String(v));
@@ -205,10 +211,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
   }
 
   // ---------- flows ----------
-  function searchFlow(t: Turn, n = SEARCH_SHOW) {
+  function searchFlow(t: Turn, n = SEARCH_SHOW, partial = false) {
     const s = search(t);
     const vs = showResults(t, s, n);
-    t.out.text = vs.length ? fill(COPY.result_found, { n: s.ranked.length }) : COPY.result_none;
+    t.out.text = vs.length ? fill(partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length }) : COPY.result_none;
   }
 
   /** A message card alone (no booking): template text without a time, 0 tokens. */
@@ -410,8 +416,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     if (plan) await planFlow(t, plan, nlu, nluTokens);
     else if (g.has('search') || changed || nlu.intent === 'search' || nlu.intent === 'refine') {
       const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
-      searchFlow(t, n);
-      if (missingForSearch) t.out.text = `${t.out.text} ${COPY.result_missing}`;
+      searchFlow(t, n, missingForSearch);
     } else if (g.has('compare') && session.last_results.length >= 2) await compareFlow(t, nlu.refs.map((r) => r.index ?? -1));
     else if (g.has('draft_message') && session.last_results.length) draftFlow(t, session.last_results[refIdx ?? -1] ?? session.focus_listing_id ?? session.last_results[0]);
     else if (refIdx !== undefined && (g.has('book') || nlu.intent === 'select' || nlu.intent === 'book')) selectFlow(t, refIdx);

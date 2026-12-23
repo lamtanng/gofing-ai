@@ -232,6 +232,7 @@ test('vague intent options do what they say (compare / draft message)', async ()
 });
 
 test('household answer to the bedrooms question is inferred and explained; "khoảng" budget is explained; one result sentence', async () => {
+  await o.handleTurn({ text: 'tìm nhà ở Thủ Đức' });
   const r1 = await o.handleTurn({ text: 'khoảng 15 triệu' });
   const a1 = (r1.blocks.find((b) => b.type === 'assumptions') as any).items.map((i: any) => i.text).join(' ');
   expect(a1).toContain('khoảng 15 triệu'); expect(a1).toContain('16,5 triệu');

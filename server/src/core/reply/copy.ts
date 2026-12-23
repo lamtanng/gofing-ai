@@ -43,7 +43,7 @@ export const COPY = {
   result_none: 'Chưa có căn nào khớp tiêu chí hiện tại.',
   result_relaxed_pet: 'Kết quả còn ít nên mình thêm các căn chưa rõ chính sách thú cưng.',
   result_relaxed_budget: 'Không có căn nào đúng ngân sách, đây là các căn vượt tối đa 5%.',
-  result_missing: 'Mình tìm tạm theo các tiêu chí đang có.',
+  result_partial: 'Mình tìm tạm được {n} căn theo các tiêu chí đang có.',
   select_done: 'Bạn chọn căn {id}.',
   select_missing: 'Không tìm thấy căn đó trong danh sách vừa hiện.',
   new_found: 'Có {n} căn mới kể từ lần tìm trước.',
@@ -76,6 +76,8 @@ export const COPY = {
 
   // --- value display ---
   value_bedrooms: '{n} phòng ngủ',
+  value_bedrooms_household: '{n} phòng ngủ (suy từ "{raw}")',
+  value_budget_approx: '{value} (bạn nói khoảng {said}, mình nới thêm 10%)',
   value_size: '{n} m²',
   pet_cat: 'nuôi mèo',
   pet_dog: 'nuôi chó',
