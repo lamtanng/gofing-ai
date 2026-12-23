@@ -21,6 +21,8 @@ export const NluOutputSchema = z.object({
   refs: z.array(z.object({ raw: z.string().max(60), index: z.number().int().nonnegative().optional() })).max(5),
   places_raw: z.array(z.string().max(60)).max(5),
   vague: z.array(z.object({ key: z.string().max(40), raw: z.string().max(60) })).max(5),
+  /** 1-based number of the pending question's option the user chose. Only a proposal: code checks it is on the list. */
+  answer: z.number().int().min(1).optional().catch(undefined),
 });
 export type NluOutput = z.infer<typeof NluOutputSchema>;
 
