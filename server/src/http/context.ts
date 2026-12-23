@@ -4,7 +4,7 @@ import { mockResponder } from '../app/agents/mock';
 import type { Step } from '../app/orchestrator/steps';
 import { createOrchestrator } from '../app/orchestrator/turn';
 import { createTools } from '../app/tools/registry';
-import { availableSlots } from '../core/search/slots';
+import { availableSlots, isForRent } from '../core/search/slots';
 import { createClock } from '../infra/clock';
 import { openDb, wipe } from '../infra/db/db';
 import { createActionGate } from '../infra/gate/actionGate';
@@ -56,12 +56,16 @@ export function createContext(o: ContextOpts) {
     executors: {
       book_viewing: (p, confirmation_id) => {
         const l = svc.byId(p.listing_id);
-        if (!l || !availableSlots(l, null, clock.now(), commits.bookedKeys()).includes(p.slot)) throw new Error('slot_unavailable');
+        if (!l || !isForRent(l)) throw new Error('listing_unavailable');
+        if (!availableSlots(l, null, clock.now(), commits.bookedKeys()).includes(p.slot)) throw new Error('slot_unavailable');
         const id = `BK-${randomUUID()}`;
         commits.book({ id, listing_id: p.listing_id, slot: p.slot, user_id: viewer().user_id, confirmation_id, at: nowIso() });
         return { booking_id: id, listing_id: p.listing_id, slot: p.slot };
       },
       send_message: (p, confirmation_id) => {
+        const l = svc.byId(p.listing_id);
+        if (!l || !isForRent(l)) throw new Error('listing_unavailable');
+        if (p.slot && new Date(p.slot) <= clock.now()) throw new Error('slot_unavailable'); // it would propose an hour that has passed
         const id = `SM-${randomUUID()}`;
         commits.sendMessage({ id, listing_id: p.listing_id, text: p.text, user_id: viewer().user_id, confirmation_id, at: nowIso() });
         return { message_id: id, listing_id: p.listing_id };
@@ -73,7 +77,11 @@ export function createContext(o: ContextOpts) {
 
   const ctx = {
     db, appState, clock, svc, telemetry, keys, llm, commits, gate, tools, orchestrator, viewer,
-    setViewer: (v: Viewer) => appState.set('viewer', v),
+    /** A card is confirmed by the user it was made for: another user starts without it. */
+    setViewer(v: Viewer) {
+      if (v.user_id !== viewer().user_id) for (const c of gate.listPending()) gate.cancel(c.id);
+      appState.set('viewer', v);
+    },
     /** Import `replace` hook (spec §17.7): pending cards, last results and seen ids refer to the old data. */
     onReplace() {
       for (const c of gate.listPending()) gate.cancel(c.id);

@@ -146,8 +146,9 @@ export function createActionGate(deps: ActionGateDeps) {
         });
         audit('execute', a, id, undefined, params);
         return { ok: true, result };
-      } catch {
-        return fail('executor_failed');
+      } catch (e) {
+        const reason = (e as Error).message;
+        return fail(reason === 'listing_unavailable' || reason === 'slot_unavailable' ? reason : 'executor_failed');
       }
     },
 

@@ -217,3 +217,23 @@ test('execute answers with what was done and the transcript ends with it; a refu
   expect(again.statusCode).toBe(409); expect(again.json().blocks).toBeUndefined();
   expect((await app.inject({ url: '/api/session' })).json().messages).toHaveLength(s.messages.length);
 });
+
+// ---- conditions checked again at the moment a card is confirmed ----
+const twoCards = async () => { const [b, m] = cardsOf(await chat(SAMPLE)); return { b, m }; };
+const confirm = async (c: any) => (await app.inject({ method: 'POST', url: `/api/confirmations/${c.id}/execute`, payload: { token: c.token } })).json();
+const rented = (id: string) => app.inject({ method: 'POST', url: '/api/admin/import?mode=append', payload: { places: [], listings: [{ ...seed.listings.find((l: any) => l.id === id), status: 'rented' }] } });
+const setClock = (iso: string) => app.inject({ method: 'POST', url: '/api/admin/clock', payload: { iso } });
+test('a home rented out after the card was made: neither the viewing nor the message goes through', async () => {
+  const a = await twoCards(); await rented(a.b.params.listing_id); expect(await confirm(a.b)).toEqual({ ok: false, reason: 'listing_unavailable' });
+  await app.inject({ method: 'POST', url: '/api/admin/reset' }); const c = await twoCards(); expect((await confirm(c.b)).ok).toBe(true);
+  await rented(c.b.params.listing_id); expect(await confirm(c.m)).toEqual({ ok: false, reason: 'listing_unavailable' });
+});
+test('a time that has passed: the viewing cannot be booked, nor the message about it sent', async () => {
+  const a = await twoCards(); await setClock('2026-12-20T11:00:00+07:00'); expect(await confirm(a.b)).toEqual({ ok: false, reason: 'slot_unavailable' });
+  await setClock('2026-12-17T10:00:00+07:00'); await app.inject({ method: 'POST', url: '/api/admin/reset' }); const c = await twoCards(); await confirm(c.b);
+  await setClock('2026-12-20T11:00:00+07:00'); expect(await confirm(c.m)).toEqual({ ok: false, reason: 'slot_unavailable' });
+});
+test('a card belongs to the user it was made for: switching user cancels it', async () => {
+  const { b } = await twoCards(); await app.inject({ method: 'POST', url: '/api/admin/role', payload: { role: 'renter', user_id: 'OTHER' } });
+  expect(await confirm(b)).toEqual({ ok: false, reason: 'cancelled' });
+});

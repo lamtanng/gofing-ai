@@ -13,6 +13,8 @@ const REASONS: Record<ExecuteFailure, string> = {
   cancelled: 'Thẻ đã bị huỷ.',
   blocked: 'Hành động tài chính hoặc pháp lý bị chặn.',
   invalid_params: 'Tham số không hợp lệ.',
+  listing_unavailable: 'Căn này không còn cho thuê.',
+  slot_unavailable: 'Khung giờ này đã qua hoặc đã có người đặt. Bạn chọn giờ khác.',
   executor_failed: 'Không thực hiện được (khung giờ có thể đã có người đặt).',
 };
 
