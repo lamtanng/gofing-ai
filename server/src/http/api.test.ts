@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { ExportLogSchema } from '@gofind/shared/contracts';
 import { buildApp } from '../app';
+import { parseDisabledSteps } from '../app/orchestrator/steps';
 
 const KEY = 'sk-test-SECRET-1234567890';
 const SAMPLE = 'Tìm cho mình căn thuê ở Bình Thạnh hoặc Phú Nhuận, tối đa 12 triệu, 2 phòng ngủ, nuôi mèo được. Chọn 3 căn tốt nhất, so sánh quãng đường tới quận 1, rồi đặt lịch xem căn tốt nhất vào thứ 7 này và soạn sẵn tin nhắn cho chủ nhà.';
@@ -173,4 +174,34 @@ test('POST with a JSON content-type but an empty body is accepted (curl -H conte
 test('JSON bodies cannot smuggle __proto__', async () => {
   const r = await app.inject({ method: 'POST', url: '/api/chat', headers: { 'content-type': 'application/json' }, payload: '{"text":"tìm nhà","__proto__":{"polluted":1}}' });
   expect(r.statusCode).toBe(200); expect(({} as any).polluted).toBeUndefined();
+});
+
+// ---- DISABLED_STEPS: switch a code step off to compare it with the model ----
+const withSteps = async (off: string, reply: object = {}) => {
+  let calls = 0;
+  const model = (async () => { calls++; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ intent: 'unknown', goals: [], patch: [], refs: [], places_raw: [], vague: [], ...reply }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } }); }) as unknown as typeof fetch;
+  await app.close(); app = await buildApp({ dbPath: ':memory:', secret: 'test-secret', fetch: model, seed, disabledSteps: parseDisabledSteps(off) });
+  await app.inject({ method: 'POST', url: '/api/admin/clock', payload: { iso: '2026-12-17T10:00:00+07:00' } }); await setKey();
+  return { calls: () => calls };
+};
+const LIST = 'ngân sách 12 triệu';
+test('shortcuts off: short sentences go to the model too; buttons stay in code', async () => {
+  const on = await withSteps(''); await chat(LIST); expect(on.calls()).toBe(0);
+  const off = await withSteps('shortcuts');
+  const r = await chat(LIST); expect(off.calls()).toBe(1);
+  const q = r.blocks.find((b: any) => b.type === 'question');
+  await app.inject({ method: 'POST', url: '/api/chat', payload: { quick_reply: { question_id: q.id, value: q.options[0].value } } });
+  expect(off.calls()).toBe(1);
+});
+test('finance off: the words alone no longer block, and a deposit still cannot be created', async () => {
+  const on = await withSteps(''); expect(JSON.stringify(await chat('thường phải đặt cọc mấy tháng vậy'))).toMatch(/hành động tài chính/); expect(on.calls()).toBe(0);
+  const off = await withSteps('finance');
+  const r = await chat('đặt cọc căn 1 giúp mình');
+  expect(off.calls()).toBe(1); expect(JSON.stringify(r)).not.toMatch(/hành động tài chính/); expect(cardsOf(r).filter((c: any) => c.action === 'deposit')).toEqual([]);
+});
+test('reconcile off: the model output is used as it is', async () => {
+  const reply = { intent: 'search', goals: ['search'], patch: [{ key: 'areas', raw: 'Gò Vấp', mode: 'inferred' }] };
+  const status = async () => { const b = (await app.inject({ url: '/api/brief' })).json(); return (b.brief ?? b).areas.status; };
+  await withSteps('', reply); await chat('mình muốn ở Gò Vấp cho gần chỗ làm'); expect(await status()).toBe('confirmed');
+  await withSteps('reconcile', reply); await chat('mình muốn ở Gò Vấp cho gần chỗ làm'); expect(await status()).toBe('inferred');
 });

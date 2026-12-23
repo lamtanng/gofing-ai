@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app';
+import type { Step } from '../app/orchestrator/steps';
 
 /**
  * Lets several people try the prototype at once without accounts. The app is built for one user per process, so each
@@ -9,7 +10,7 @@ import { buildApp } from '../app';
  * The provider is the exception: the owner sets it once, from this machine, and every visitor's app uses it.
  * The key stays in RAM, and visitors can neither read, replace nor remove it.
  */
-export type GatewayOpts = { seed: unknown; webDist?: string; fetch?: typeof fetch; maxVisitors?: number };
+export type GatewayOpts = { seed: unknown; webDist?: string; fetch?: typeof fetch; maxVisitors?: number; disabledSteps?: ReadonlySet<Step> };
 
 const COOKIE = 'gf_visitor';
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -33,7 +34,7 @@ function send(res: ServerResponse, status: number, body: string) {
 
 export async function createGateway(o: GatewayOpts) {
   const max = o.maxVisitors ?? 30;
-  const base = { dbPath: ':memory:', seed: o.seed, ...(o.fetch && { fetch: o.fetch }) };
+  const base = { dbPath: ':memory:', seed: o.seed, disabledSteps: o.disabledSteps, ...(o.fetch && { fetch: o.fetch }) };
   const shell = await buildApp({ ...base, webDist: o.webDist }); // the web page only, never a visitor's data
   await shell.ready();
   /** Insertion order = least recently used first. */

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Viewer } from '@gofind/shared/contracts';
 import { mockResponder } from '../app/agents/mock';
+import type { Step } from '../app/orchestrator/steps';
 import { createOrchestrator } from '../app/orchestrator/turn';
 import { createTools } from '../app/tools/registry';
 import { availableSlots } from '../core/search/slots';
@@ -23,6 +24,8 @@ export type ContextOpts = {
   /** Dataset loaded when the listings table is empty, and again after a judge reset. */
   seed?: unknown;
   realNow?: () => number;
+  /** test switch, see app/orchestrator/steps.ts */
+  disabledSteps?: ReadonlySet<Step>;
 };
 
 const DEFAULT_VIEWER: Viewer = { role: 'guest', user_id: 'guest' };
@@ -66,7 +69,7 @@ export function createContext(o: ContextOpts) {
     },
   });
   const tools = createTools({ svc, gate, now: () => clock.now(), bookedKeys: commits.bookedKeys });
-  const orchestrator = createOrchestrator({ db, svc, gate, llm, tools, telemetry, clock: () => clock.now(), viewer, secret });
+  const orchestrator = createOrchestrator({ db, svc, gate, llm, tools, telemetry, clock: () => clock.now(), viewer, secret, disabledSteps: o.disabledSteps });
 
   const ctx = {
     db, appState, clock, svc, telemetry, keys, llm, commits, gate, tools, orchestrator, viewer,
