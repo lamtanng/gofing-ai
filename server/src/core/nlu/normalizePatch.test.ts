@@ -57,3 +57,41 @@ test('household size → inferred bedrooms (one room per couple, one more for ch
   expect(inf('vợ chồng và 2 con nhỏ')?.value).toBe(2);
   expect(inf('4 người lớn')?.value).toBe(2);
 });
+test('districts written side by side without a separator are all kept', () => {
+  const areas = (raw: string) => val(normalizePatch(nlu([e('areas', raw)]), THU, []), 'areas');
+  expect(areas('thủ đức bình thạnh')).toEqual(['Thủ Đức', 'Bình Thạnh']);
+  expect(areas('quận 3 gò vấp, tân bình')).toEqual(['Quận 3', 'Gò Vấp', 'Tân Bình']);
+  expect(areas('BT|q1')).toEqual(['Bình Thạnh', 'Quận 1']); // whole-value abbreviations still work
+});
+const withValue = (key: any, raw: string, value: number | string[]) => normalizePatch(nlu([{ ...e(key, raw), value }]), THU, []);
+test('model districts already named in the span → explicit, not a guess', () => {
+  const o = withValue('areas', 'bình thạnh thủ đức hoặc quận 9', ['Bình Thạnh', 'Thủ Đức', 'Quận 9']);
+  expect(o.items[0]).toMatchObject({ value: ['Bình Thạnh', 'Thủ Đức', 'Quận 9'], mode: 'explicit' }); expect(o.guessed).toEqual([]);
+});
+test('a district only the model knows ("Thảo Điền" → Thủ Đức) is kept as a guess', () => {
+  const o = withValue('areas', 'Thảo Điền', ['Thủ Đức']);
+  expect(o.items[0]).toMatchObject({ value: ['Thủ Đức'], mode: 'inferred' }); expect(o.guessed).toEqual(['areas']); expect(o.vague).toEqual([]);
+});
+test('model names outside the district table are dropped; districts the model forgot are kept', () => {
+  expect(val(withValue('areas', 'gò vấp quận 3', ['Gò Vấp', 'Atlantis']), 'areas')).toEqual(['Gò Vấp', 'Quận 3']);
+  const o = withValue('areas', 'chỗ yên tĩnh', ['Atlantis']);
+  expect(o.items).toEqual([]); expect(o.vague).toEqual([{ key: 'areas', raw: 'chỗ yên tĩnh' }]);
+});
+test('money the rules cannot read uses the model number, as a guess', () => {
+  const o = withValue('budget_max_vnd', 'chục triệu', 10e6);
+  expect(o.items[0]).toMatchObject({ key: 'budget_max_vnd', value: 10e6, mode: 'inferred', raw: 'chục triệu' }); expect(o.guessed).toEqual(['budget_max_vnd']);
+  expect(val(withValue('budget_min_vnd', 'chục triệu', 10e6), 'budget_min_vnd')).toBe(10e6);
+});
+test('money the rules can read keeps the rule result', () => {
+  const o = withValue('budget_max_vnd', '8tr5', 8_050_000);
+  expect(o.items[0]).toMatchObject({ value: 8.5e6, mode: 'explicit' }); expect(o.guessed).toEqual([]);
+});
+test('an implausible monthly rent from the model stays vague', () => {
+  for (const v of [10, -5e6, 10e9, Number.NaN]) {
+    const o = withValue('budget_max_vnd', 'chục triệu', v);
+    expect(o.items).toEqual([]); expect(o.vague).toEqual([{ key: 'budget_max_vnd', raw: 'chục triệu' }]);
+  }
+});
+test('a value on other keys is ignored: dates are always computed by code', () => {
+  expect(val(withValue('viewing_date', 'thứ 7 này', ['2027-01-01']), 'viewing_date')).toBe('2026-12-19');
+});
