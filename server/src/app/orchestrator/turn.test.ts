@@ -1341,7 +1341,7 @@ test('"căn này cách q1 bn km" with a listing in view: the model says it point
   await o.handleTurn({ text: 'lấy căn thứ 2' });
   const r = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], refs: [{ raw: 'căn này', by: 'current' }], places_raw: ['Q1'] }).handleTurn({ text: 'căn này cách q1 bn km á' });
   expect(textOf(r.blocks)).toMatch(new RegExp(`^Quãng đường ước tính tới Chợ Bến Thành: ${ids[1]} ≈ [\\d,]+ km\\.$`));
-  for (const other of ids.filter((x) => x !== ids[1])) expect(textOf(r.blocks)).not.toContain(other);
+  for (const other of ids.filter((x: string) => x !== ids[1])) expect(textOf(r.blocks)).not.toContain(other);
   // no listing pointed at: every listing shown is still measured
   const all = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], places_raw: ['Q1'] }).handleTurn({ text: 'mấy căn này cách q1 bao xa' });
   for (const id of ids) expect(textOf(all.blocks)).toContain(id);
