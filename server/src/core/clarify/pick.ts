@@ -1,0 +1,153 @@
+import type { Brief, BriefKey, QuestionOption } from '@gofind/shared/contracts';
+import { formatVnd } from '@gofind/shared/normalize/money';
+import { slotLabel, vnParts } from '@gofind/shared/normalize/date';
+import { fold } from '@gofind/shared/normalize/text';
+import { COPY, CRITERION_LABEL, fill } from '../reply/copy';
+import { AMBIGUITY_PRIORITY, type Ambiguity } from './detect';
+
+/** Real data the quick-reply options are built from (spec §6.2). */
+export type OptionSource = {
+  brief: Brief;
+  /** areas that have active listings */
+  areasWithListings: string[];
+  /** price quantiles 25/50/75 in the relevant areas */
+  priceQuantiles: [number, number, number];
+  bedroomValues: number[];
+  /** free viewing slots (ISO +07:00) of the listing being considered */
+  slots: string[];
+  /** listing ids currently shown, in order (sessions.last_results) */
+  lastResults: string[];
+  /** how many candidates answering `key` would remove (code-counted); higher = asked first within a kind */
+  prune?: (key: string) => number;
+  /** concrete candidate dates (YYYY-MM-DD) for a vague date, e.g. [date, alt_date] from resolveDateTime */
+  dates?: string[];
+  /** display name of a place id (landmark) */
+  placeName?: (id: string) => string;
+};
+
+export type Question = { id: string; kind: string; key?: string; text: string; options: QuestionOption[] };
+
+const RANK = new Map<string, number>(AMBIGUITY_PRIORITY.map((k, i) => [k, i]));
+const MONEY_KEYS = new Set(['budget_max_vnd', 'budget_min_vnd']);
+
+/** "T7 19/12" for a YYYY-MM-DD date. */
+const dayLabel = (date: string) => slotLabel(`${date}T12:00:00+07:00`).replace(/ \d\d:\d\d$/, '');
+const uniq = <T>(xs: T[]) => [...new Set(xs)];
+/** User phrases are quoted in a question: cut, and never let them add a second "?". */
+const quote = (raw = '') => raw.replace(/[?？]/g, '').trim().slice(0, 40);
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+function valueText(key: string, v: unknown, data: OptionSource): string {
+  if (MONEY_KEYS.has(key)) return formatVnd(Number(v));
+  if (key === 'bedrooms') return fill(COPY.value_bedrooms, { n: String(v) });
+  if (key === 'size_min_m2') return fill(COPY.value_size, { n: String(v) });
+  if (key === 'pet') {
+    const pet: Record<string, string> = { cat: COPY.pet_cat, dog: COPY.pet_dog, both: COPY.pet_both, none: COPY.pet_none };
+    return pet[String(v)] ?? String(v);
+  }
+  if (key === 'landmark') return data.placeName?.(String(v)) ?? String(v);
+  if (key === 'viewing_date' && typeof v === 'string') return dayLabel(v);
+  if (key === 'viewing_time' && Array.isArray(v)) return v.join('–');
+  if (Array.isArray(v)) return v.join(', ');
+  return String(v);
+}
+
+function moneyOptions(data: OptionSource): QuestionOption[] {
+  return uniq(data.priceQuantiles.filter((n) => Number.isFinite(n) && n > 0)).sort((a, b) => a - b)
+    .map((n) => ({ label: formatVnd(n), value: String(n) }));
+}
+
+function dateOptions(dates: string[]): QuestionOption[] {
+  return uniq(dates).sort().map((d) => ({ label: dayLabel(d), value: d }));
+}
+
+function conflictQuestion(key: string, data: OptionSource): Pick<Question, 'text' | 'options'> {
+  const c = data.brief[key as BriefKey];
+  const oldV = valueText(key, c?.value, data);
+  const newV = valueText(key, c?.pending_conflict?.value, data);
+  const label = CRITERION_LABEL[key as BriefKey] ?? key;
+  const text = key === 'budget_max_vnd'
+    ? fill(COPY.conflict_budget, { old: oldV, new: newV })
+    : fill(COPY.conflict_generic, { label: lowerFirst(label), old: oldV, new: newV });
+  return { text, options: [{ label: oldV, value: 'old' }, { label: newV, value: 'new' }] };
+}
+
+function missingQuestion(key: string, data: OptionSource): Pick<Question, 'text' | 'options'> {
+  switch (key) {
+    case 'areas': return { text: COPY.missing_areas, options: uniq(data.areasWithListings).map((a) => ({ label: a, value: a })) };
+    case 'budget_max_vnd': return { text: COPY.missing_budget, options: moneyOptions(data) };
+    case 'bedrooms':
+      return { text: COPY.missing_bedrooms,
+        options: uniq(data.bedroomValues).sort((a, b) => a - b).map((n) => ({ label: fill(COPY.value_bedrooms, { n }), value: String(n) })) };
+    case 'viewing_time':
+      return data.slots.length
+        ? { text: COPY.missing_time, options: [...data.slots].sort().map((s) => ({ label: slotLabel(s), value: s })) }
+        : { text: COPY.missing_time_none, options: [] };
+    case 'viewing_date': return { text: COPY.missing_date, options: dateOptions(data.slots.map((s) => s.slice(0, 10))) };
+    default: return { text: fill(COPY.missing_generic, { label: CRITERION_LABEL[key as BriefKey] ?? key }), options: [] };
+  }
+}
+
+function vagueValueQuestion(key: string | undefined, raw: string | undefined, data: OptionSource): Pick<Question, 'text' | 'options'> {
+  if (key === 'viewing_date') {
+    const given = data.dates?.length ? dateOptions(data.dates) : null;
+    if (/cuoi tuan/.test(fold(raw ?? ''))) {
+      return { text: COPY.vague_weekend,
+        options: given ?? [{ label: COPY.opt_saturday, value: 'thứ 7' }, { label: COPY.opt_sunday, value: 'chủ nhật' }] };
+    }
+    return { text: COPY.vague_date, options: given ?? dateOptions(data.slots.map((s) => s.slice(0, 10))) };
+  }
+  if (key && MONEY_KEYS.has(key)) return { text: fill(COPY.vague_budget, { raw: quote(raw) }), options: moneyOptions(data) };
+  if (key === 'viewing_time') return missingQuestion('viewing_time', data);
+  return { text: fill(COPY.vague_generic, { raw: quote(raw) }), options: [] };
+}
+
+function staleQuestion(key: string, data: OptionSource): Pick<Question, 'text' | 'options'> {
+  const c = data.brief[key as BriefKey];
+  const label = `${CRITERION_LABEL[key as BriefKey] ?? key}: ${valueText(key, c?.value, data)}`;
+  const p = c?.confirmed_at ? vnParts(new Date(c.confirmed_at)) : null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const date = p ? `${pad(p.d)}/${pad(p.m)}/${p.y}` : '';
+  return { text: fill(COPY.stale_confirm, { label, date }),
+    options: [{ label: COPY.opt_still_right, value: 'confirm' }, { label: COPY.opt_remove_criterion, value: 'remove' }] };
+}
+
+function build(a: Ambiguity, data: OptionSource): Pick<Question, 'text' | 'options'> {
+  switch (a.kind) {
+    case 'conflict': return conflictQuestion(a.key ?? '', data);
+    case 'missing_required': return missingQuestion(a.key ?? '', data);
+    case 'unclear_reference':
+      return data.lastResults.length
+        ? { text: fill(COPY.unclear_ref, { n: data.lastResults.length }),
+          options: data.lastResults.map((id, i) => ({ label: fill(COPY.opt_listing, { i: i + 1, id }), value: id })) }
+        : { text: COPY.unclear_ref_empty, options: [{ label: COPY.opt_search_now, value: 'search' }] };
+    case 'vague_intent':
+      return { text: COPY.vague_intent, options: [
+        { label: COPY.opt_intent_search, value: 'search' }, { label: COPY.opt_intent_compare, value: 'compare' },
+        { label: COPY.opt_intent_book, value: 'book' }, { label: COPY.opt_intent_message, value: 'draft_message' },
+      ] };
+    case 'vague_value': return vagueValueQuestion(a.key, a.raw, data);
+    case 'stale_criterion': return staleQuestion(a.key ?? '', data);
+  }
+}
+
+/**
+ * Pick the ONE question of this turn (spec §6.2): highest-priority kind first; within that kind the key that prunes
+ * most (ties keep input order). Options come from real data. Everything else is handled as stated assumptions.
+ */
+export function pickQuestion(as: Ambiguity[], data: OptionSource): Question | null {
+  if (!as.length) return null;
+  const top = Math.min(...as.map((a) => RANK.get(a.kind) ?? Infinity));
+  const group = as.filter((a) => (RANK.get(a.kind) ?? Infinity) === top);
+  let best = group[0];
+  if (data.prune && group.length > 1) {
+    let bestScore = -Infinity;
+    for (const a of group) {
+      const s = data.prune(a.key ?? a.raw ?? '');
+      if (s > bestScore) { best = a; bestScore = s; }
+    }
+  }
+  const q: Question = { id: `${best.kind}:${best.key ?? ''}`, kind: best.kind, ...build(best, data) };
+  if (best.key !== undefined) q.key = best.key;
+  return q;
+}
