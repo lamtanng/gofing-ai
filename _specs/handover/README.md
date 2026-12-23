@@ -30,3 +30,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | — | 50 hành trình người dùng với model thật | ⚠️ 10/50 đạt, 0 vi phạm cổng loại | `node --import tsx scripts/journeys/run.ts` (cần LLM_BASE_URL, LLM_MODEL, LLM_API_KEY) | [journeys](journeys-real-model.md) |
 | — | Sửa 15 lỗi từ 50 hành trình | ✅ Xong, chưa chạy lại với model thật | `npm test` → 815/815; `MOCK=1 node --import tsx scripts/journeys/run.ts` → 17/50 (trước 11/50), 0 lỗi cổng loại | [journeys-fixes](journeys-fixes.md) |
 | — | Giá trị nói sau cùng được dùng ngay, thẻ đặt lịch đi theo user | ✅ Xong, chưa chạy lại với model thật | server+shared 774/774, web 67/67 | [last-value-wins](last-value-wins.md) |
+| — | Bộ dữ liệu cỡ app thật (5.000 tin) | ✅ Xong | `npx vitest run server/src/infra/listings/realistic.test.ts` → 16/16; `npm test` → 841/841 | [realistic-dataset](realistic-dataset.md) |
