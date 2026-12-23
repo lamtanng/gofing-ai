@@ -67,7 +67,7 @@ const isUnread = (date: string | null | undefined, now: Date) => !date || !isVie
 /** Two viewings closer than this cannot both be made. */
 const CLASH_MS = 60 * 60e3;
 /** Intents that never answer the pending question, whatever number the model attached. */
-const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info', 'ask_status', 'ask_distance']);
+const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info', 'ask_status', 'ask_distance', 'cancel']);
 /** The question as stored with the session: goals on hold resume once it is answered. */
 type Pending = Question & { resume_goals?: string[] };
 const relaxChanges = (value: string): Change[] => JSON.parse(value.slice(value.indexOf('|') + 1)) as Change[];
@@ -596,6 +596,20 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.out.text = `${COPY.status_nothing} ${t.out.text ?? ''}`.trim();
   }
 
+  /**
+   * "Huỷ lịch đó giúp mình": a card that still waits is dropped (nothing was committed). A confirmed viewing is not
+   * undone here: there is no cancel action at the gate, so it is named and the user is told how to proceed.
+   */
+  function cancelFlow(t: Turn) {
+    const waiting = d.gate.listPending().filter((c) => c.action === 'book_viewing');
+    const lines = [
+      ...waiting.map((c) => fill(COPY.cancel_card, { id: String(c.params.listing_id), slot: slotLabel(String(c.params.slot)) })),
+      ...upcoming(t).slice(-3).map((b) => fill(COPY.cancel_confirmed, { id: b.listing_id, slot: slotLabel(b.slot) })),
+    ];
+    for (const c of waiting) d.gate.cancel(c.id);
+    t.out.text = lines.length ? lines.join(' ') : COPY.cancel_none;
+  }
+
   function briefText(t: Turn): string {
     const list = BRIEF_KEYS.filter((k) => valueOf(t.brief, k) != null).map((k) => `${CRITERION_LABEL[k]} ${displayValue(k, valueOf(t.brief, k), undefined, t.now)}`);
     return list.length ? fill(COPY.brief_current, { list: list.join('; ') }) : COPY.brief_empty;
@@ -845,6 +859,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     // Measuring or comparing "these listings" with none on screen: say so; a list made up for it would be arbitrary.
     const needsList = (intent === 'compare' || intent === 'ask_distance') && !g.has('search') && !results.length && changed.every((k) => k === 'landmark');
     if (intent === 'ask_status') statusFlow(t);
+    else if (intent === 'cancel') cancelFlow(t);
     else if (intent === 'ask_slots') {
       // Which days and hours are free is a fact of one listing: the one meant, or a question which.
       if (target ?? best) slotsFlow(t, (target ?? best)!); else if (results.length) askWhich(t); else needList(t, missingForSearch);
@@ -985,7 +1000,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
         const mock = d.telemetry.calls().some((c) => c.call_id === r.call_ids.at(-1) && c.usage_source === 'mock');
         readings.save(d.telemetry.ctx().task_id, turn, r.source === 'rule' ? 'rule' : mock ? 'mock' : 'model', scrubPii(JSON.stringify(r.output)).text, scrubPii(JSON.stringify(rec.nlu)).text);
         // A question about what was done states nothing new, whatever else the model put next to the label.
-        if (nlu.intent === 'ask_status') nlu = { ...nlu, goals: [], patch: [], refs: [], vague: [], places_raw: [] };
+        // Asking to cancel a viewing likewise, also when the model filed it under another label with a goal of its own ("cancel_booking").
+        if (nlu.intent === 'cancel' || nlu.goals.some((x) => x.startsWith('cancel'))) nlu = { ...nlu, intent: 'cancel' };
+        if (nlu.intent === 'ask_status' || nlu.intent === 'cancel') nlu = { ...nlu, goals: [], patch: [], refs: [], vague: [], places_raw: [] };
         // Likewise a question about free viewing slots states a day or hour at most, and one about distance a place.
         const only = (keep: (k: string) => boolean) => ({ patch: nlu!.patch.filter((p) => keep(p.key)), vague: nlu!.vague.filter((v) => keep(v.key)) });
         if (nlu.intent === 'ask_slots') nlu = { ...nlu, goals: [], places_raw: [], ...only((k) => k.startsWith('viewing_')) };

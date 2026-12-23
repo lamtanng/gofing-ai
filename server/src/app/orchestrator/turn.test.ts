@@ -1315,3 +1315,24 @@ test('a message that states something of its own is not a click on "Dùng lại 
   await withNlu({ intent: 'refine', answer: asked + 1, patch: [{ key: 'bedrooms', raw: '1 phòng ngủ', mode: 'explicit' }] }).handleTurn({ text: '1 phòng ngủ thôi' });
   expect(briefRepo.load('R1').budget_max_vnd).toMatchObject({ value: 13e6 }); expect(briefRepo.load('R1').bedrooms).toMatchObject({ value: 1 });
 });
+const bookingsCount = () => (db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n;
+test('asked to cancel a confirmed viewing: said plainly that it cannot be cancelled here; the viewing is named and kept, no card', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks); expect(gate.execute(book.id, book.token).ok).toBe(true);
+  const r = await withNlu({ intent: 'cancel' }).handleTurn({ text: 'mình bận rồi, hủy lịch đó giúp mình' });
+  expect(textOf(r.blocks)).toMatch(/chưa hỗ trợ huỷ lịch đã xác nhận/); expect(textOf(r.blocks)).toContain(String(book.params.listing_id));
+  expect(cardsOf(r.blocks)).toEqual([]); expect(bookingsCount()).toBe(1);
+  // the same when the model files it under another label with a goal of its own making
+  const again = await withNlu({ intent: 'edit_brief', goals: ['cancel_booking'] }).handleTurn({ text: 'hủy lịch đó giúp mình' });
+  expect(textOf(again.blocks)).toMatch(/chưa hỗ trợ huỷ lịch đã xác nhận/); expect(bookingsCount()).toBe(1);
+});
+test('asked to cancel a viewing that still waits for confirmation: the card is dropped and nothing was booked', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  const r = await withNlu({ intent: 'cancel', patch: [{ key: 'viewing_date', raw: 'thứ 7', mode: 'explicit' }] }).handleTurn({ text: 'thôi hủy lịch thứ 7 đi' });
+  expect(textOf(r.blocks)).toMatch(/^Đã bỏ thẻ đặt lịch xem/); expect(textOf(r.blocks)).toContain(String(book.params.listing_id));
+  expect(gate.execute(book.id, book.token)).toEqual({ ok: false, reason: 'cancelled' }); expect(bookingsCount()).toBe(0); expect(cardsOf(r.blocks)).toEqual([]);
+});
+test('asked to cancel with nothing booked or waiting: said so, nothing else happens', async () => {
+  await o.handleTurn({ text: SEARCH }); const before = briefRepo.load('R1');
+  const r = await withNlu({ intent: 'cancel' }).handleTurn({ text: 'hủy lịch giúp mình' });
+  expect(textOf(r.blocks)).toBe('Bạn chưa có lịch xem nào để huỷ.'); expect(briefRepo.load('R1')).toEqual(before);
+});

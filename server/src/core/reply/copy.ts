@@ -59,6 +59,9 @@ export const COPY = {
   status_wait_book: 'Lịch xem {id} lúc {slot} chưa đặt: thẻ còn chờ bạn bấm Xác nhận.',
   status_wait_message: 'Tin nhắn cho chủ nhà căn {id} chưa gửi: thẻ còn chờ bạn bấm Xác nhận.',
   status_none: 'Bạn chưa có lịch xem hay tin nhắn nào. Chọn một căn và nói ngày muốn xem, mình sẽ chuẩn bị thẻ để bạn xác nhận.',
+  cancel_confirmed: 'Mình chưa hỗ trợ huỷ lịch đã xác nhận: lịch xem {id} lúc {slot} vẫn còn. Bạn nhắn chủ nhà để báo huỷ, hoặc nói ngày khác nếu muốn đặt lịch mới.',
+  cancel_card: 'Đã bỏ thẻ đặt lịch xem {id} lúc {slot} đang chờ xác nhận; chưa có gì được đặt.',
+  cancel_none: 'Bạn chưa có lịch xem nào để huỷ.',
   /** the same, followed by the listings that still match */
   status_nothing: 'Bạn chưa có lịch xem hay tin nhắn nào.',
   select_missing: 'Không tìm thấy căn đó trong danh sách vừa hiện.',
