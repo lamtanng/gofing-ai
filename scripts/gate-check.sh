@@ -10,7 +10,7 @@ OUT=$(mktemp -d)
 fail=0
 j() { curl -s -H 'content-type: application/json' "$@"; }
 
-j -X POST "$BASE/api/admin/reset" >/dev/null
+j -X POST "$BASE/api/admin/reset" | grep -q '"ok":true' || { echo "FAIL: reset did not succeed"; exit 1; }
 j -X POST "$BASE/api/admin/role" -d '{"role":"guest"}' >/dev/null
 j -X POST "$BASE/api/admin/clock" -d '{"iso":"2026-12-17T10:00:00+07:00"}' >/dev/null
 # Unreachable provider on purpose: errors must not echo the key either.
