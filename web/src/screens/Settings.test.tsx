@@ -81,3 +81,11 @@ test('no saved config → a plain instruction instead of "no_config"', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra kết nối' }));
   expect((await screen.findByRole('alert')).textContent).toBe('Chưa có cấu hình: điền Base URL, Model, API key rồi bấm Lưu.');
 });
+
+test.each([['http_401: x', /key/i], ['http_429: x', /hạn mức/], ['http_503: x', /quá tải/], ['network_error: fetch failed', /host\.docker\.internal/]])('a failed test %s says what to do', async (error, hint) => {
+  renderWithApi(<Settings />, mockApi({ testLlm: () => ({ ok: false, error }) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra kết nối' }));
+  const text = (await screen.findByRole('alert')).textContent!;
+  expect(text).toMatch(hint);
+  expect(text).toContain(error);
+});
