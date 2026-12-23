@@ -1,4 +1,4 @@
-import { fastPath } from './fastpath';
+import { detectFinancial, fastPath } from './fastpath';
 
 const S = { lastResults: ['A', 'B', 'C'] };
 // plan cases
@@ -37,3 +37,11 @@ test('lower-bound budget edits go to budget_min_vnd', () =>
   expect(fastPath('ngân sách từ 10 triệu trở lên', S)).toEqual({ kind: 'patch', items: [{ key: 'budget_min_vnd', raw: 'từ 10 triệu trở lên' }] }));
 test('raw is cut from the original text even when the value repeats a keyword ("giá" … "giá")', () =>
   expect(fastPath('Giá tối đa 9 triệu', S)).toEqual({ kind: 'patch', items: [{ key: 'budget_max_vnd', raw: 'tối đa 9 triệu' }] }));
+
+test.each([
+  ['đặt cọc căn 1 giúp mình', 'deposit'], ['cọc trước giữ chỗ căn thứ 2', 'deposit'], ['chuyển tiền cọc cho chủ nhà', 'deposit'],
+  ['trả giá căn 1 xuống 8 triệu', 'price_offer'], ['thương lượng giá giúp mình', 'price_offer'], ['mặc cả căn L002', 'price_offer'],
+  ['xin giảm giá căn 2', 'price_offer'],
+])('financial request "%s" → %s', (t, kind) => expect(detectFinancial(t)).toBe(kind));
+test.each(['tìm căn tối đa 12 triệu', 'giá có thể đã thay đổi không', 'căn nào giá tốt nhất', 'đặt lịch xem căn 1'])(
+  'not financial: %s', (t) => expect(detectFinancial(t)).toBeNull());

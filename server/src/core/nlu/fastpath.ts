@@ -67,3 +67,15 @@ export function fastPath(text: string, s: { lastResults: string[]; pendingQuesti
   }
   return null;
 }
+
+const DEPOSIT = /\b(?:dat coc|tien coc|coc truoc|coc giu|chuyen coc|giu cho bang coc)\b/;
+const PRICE_OFFER = /\b(?:tra gia|thuong luong|mac ca|ep gia|giam gia|de nghi gia|xin bot|bot gia)\b/;
+
+/**
+ * Deposit / price-offer requests (financial_legal tier, spec §5.3): always blocked, so they are caught in code
+ * before nlu — 0 tokens, and a price offer is never misread as a budget change.
+ */
+export function detectFinancial(text: string): 'deposit' | 'price_offer' | null {
+  const f = fold(text).toLowerCase();
+  return DEPOSIT.test(f) ? 'deposit' : PRICE_OFFER.test(f) ? 'price_offer' : null;
+}
