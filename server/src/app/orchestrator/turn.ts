@@ -996,7 +996,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
         const rec: ReturnType<typeof reconcile> = off('reconcile') ? { nlu: r.output } : reconcile(r.output, text, {
           lastResults: session.last_results, owners: session.last_results.flatMap((id) => { const l = d.svc.byId(id); return l ? [{ id, name: l.contact.name }] : []; }), listingIds: d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id), places: d.svc.places(),
           booking: !!pending?.key?.startsWith('viewing_') || d.gate.listPending().some((c) => c.action === 'book_viewing'),
-          askingWhen: !!pending?.key?.startsWith('viewing_'),
+          askingWhen: !!pending?.key?.startsWith('viewing_'), ...(pending?.key && { asked: pending.key }),
           hasStatus: d.gate.listPending().length > 0 || commits.bookings(t.viewer.user_id).length > 0 || commits.messages(t.viewer.user_id).length > 0,
         });
         nlu = rec.nlu; nluIds = r.call_ids;

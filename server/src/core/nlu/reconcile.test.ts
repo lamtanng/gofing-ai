@@ -243,3 +243,14 @@ test('read as small talk or not understood, with no criterion, while the words s
   // a day alone is about a viewing, not a home criterion
   expect(rec('thứ 7 nha', { intent: 'smalltalk' }).nlu.intent).toBe('smalltalk');
 });
+
+test('a bare number in answer to the budget question is that many million', () => {
+  const r = rec('12', { intent: 'unknown' }, { asked: 'budget_max_vnd' });
+  expect(r.nlu.intent).toBe('refine'); expect(r.nlu.patch).toEqual([{ key: 'budget_max_vnd', raw: '12', plain: '12 triệu', mode: 'explicit' }]);
+  expect(rec('8,5', { intent: 'smalltalk' }, { asked: 'budget_max_vnd' }).nlu.patch).toEqual([{ key: 'budget_max_vnd', raw: '8,5', plain: '8,5 triệu', mode: 'explicit' }]);
+  // another question was asked, the model read a budget itself, or no rent is that many million: nothing is added
+  expect(rec('12', { intent: 'unknown' }, { asked: 'bedrooms' }).nlu.patch).toEqual([]);
+  expect(rec('12', { intent: 'unknown' }).nlu.patch).toEqual([]);
+  expect(rec('2026', { intent: 'unknown' }, { asked: 'budget_max_vnd' }).nlu.patch).toEqual([]);
+  expect(rec('12', { intent: 'refine', patch: [{ key: 'budget_max_vnd', raw: '12', plain: '12 triệu', mode: 'explicit' }] }, { asked: 'budget_max_vnd' }).nlu.patch).toHaveLength(1);
+});

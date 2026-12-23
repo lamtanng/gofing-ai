@@ -16,6 +16,8 @@ export type ReconcileContext = {
   booking: boolean;
   /** owners of the listings on screen: "căn của chị Ngọc" with the name in full is looked up by code; the model, told the names, reads the other ways of saying it */
   owners?: { id: string; name: string }[];
+  /** the criterion the app's open question asks for, if any */
+  asked?: string;
   /** the app's open question is when to view */
   askingWhen?: boolean;
   /** a card waits, or a viewing or message was carried out: there is something a status question can be about */
@@ -165,6 +167,13 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   // ("hai phòng nghen con"): that criterion is what the message says.
   const stated = code.patch.filter((p) => !p.key.startsWith('viewing_'));
   if ((intent === 'smalltalk' || intent === 'unknown') && stated.length && !refs.length && patch.every((p) => p.key.startsWith('viewing_'))) { intent = 'refine'; patch = [...patch, ...stated]; }
+  // The app asked for the budget and the answer is a number and nothing else ("12"): that many million, shown as a reading.
+  const bare = /^\s*(\d{1,3}(?:[.,]\d)?)\s*$/.exec(text)?.[1];
+  const millions = bare ? Number(bare.replace(',', '.')) : 0;
+  if ((ctx.asked === 'budget_max_vnd' || ctx.asked === 'budget_min_vnd') && millions >= 1 && millions <= 500 && !patch.some((p) => p.key.startsWith('budget_'))) {
+    if (intent === 'smalltalk' || intent === 'unknown') intent = 'refine';
+    patch = [...patch, { key: ctx.asked, raw: bare!, plain: `${bare} triệu`, mode: 'explicit' }];
+  }
 
   const { exclude_areas: _model, ...rest } = nlu;
   return {
