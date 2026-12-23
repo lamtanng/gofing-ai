@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { AssistantBlock, Viewer } from '@gofind/shared/contracts';
+import { INTENTS, type AssistantBlock, type NluOutput, type Viewer } from '@gofind/shared/contracts';
 import { mockResponder } from '../agents/mock';
 import { llmReturning } from '../agents/testkit';
 import { createTools } from '../tools/registry';
@@ -103,7 +103,7 @@ test('quick reply answers pending question and confirms criterion', async () => 
 });
 test('unknown landmark → no_data notice, no guessed distance', async () => {
   const r = await o.handleTurn({ text: 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 12 triệu, so sánh quãng đường tới Đầm Sen' });
-  expect(r.blocks.filter((b) => b.type === 'notice').map((b: any) => b.text).join(' ')).toContain('Chưa có dữ liệu địa điểm "Đầm Sen"'); // JSON.stringify would escape the quotes
+  expect((r.blocks[0] as any).text).toMatch(/^Chưa có dữ liệu địa điểm "Đầm Sen"/); // the answer to what was asked comes first
   expect(listingsOf(r.blocks).every((l: any) => !l.distance)).toBe(true);
 });
 
@@ -273,4 +273,84 @@ test('a guess that differs from a confirmed criterion asks old or new instead of
   const r = await withNluPatch([GUESS[1]]).handleTurn({ text: 'thôi cỡ chục triệu đổ lại' });
   expect(questionOf(r.blocks)).toMatchObject({ id: 'conflict:budget_max_vnd', options: [{ label: '12 triệu', value: 'old' }, { label: '10 triệu', value: 'new' }] });
   expect(briefRepo.load('R1').budget_max_vnd?.value).toBe(12e6);
+});
+
+// ---- every nlu intent gets an answer ----
+/** Same app and DB, but the model returns exactly this nlu output. */
+function withNlu(out: Partial<NluOutput>) {
+  const svc = createListingService(db, 'secret');
+  const tools = createTools({ svc, gate, now: () => NOW, bookedKeys: createCommitLogRepo(db).bookedKeys });
+  const json = JSON.stringify({ intent: 'unknown', goals: [], patch: [], refs: [], places_raw: [], vague: [], ...out });
+  return createOrchestrator({ db, svc, gate, llm: llmReturning([json]), tools, telemetry: tel, clock: () => NOW, viewer: () => viewer, secret: 'secret' });
+}
+const textOf = (bs: AssistantBlock[]) => ((bs.find((b) => b.type === 'text') as any)?.text ?? '') as string;
+/** What the user reads as the answer: the reply text or a comparison. A question or notice alone is not one. */
+const answerOf = (bs: AssistantBlock[]) => textOf(bs) || (((bs.find((b) => b.type === 'comparison') as any)?.text ?? '') as string);
+const SEARCH = 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 15 triệu';
+const FREE = 'câu tự do nào đó'; // not matched by the fast path, so the label alone decides
+for (const intent of INTENTS) {
+  test(`intent "${intent}" always gets an answer and at most one question (no results yet / with results)`, async () => {
+    const before = await withNlu({ intent }).handleTurn({ text: FREE });
+    expect(answerOf(before.blocks)).not.toBe(''); expect(before.blocks.filter((b) => b.type === 'question').length).toBeLessThanOrEqual(1);
+    await o.handleTurn({ text: SEARCH });
+    const after = await withNlu({ intent }).handleTurn({ text: FREE });
+    expect(answerOf(after.blocks)).not.toBe(''); expect(after.blocks.filter((b) => b.type === 'question').length).toBeLessThanOrEqual(1);
+  });
+}
+test('smalltalk introduces the assistant, then keeps the one useful question', async () => {
+  const r = await withNlu({ intent: 'smalltalk' }).handleTurn({ text: 'bạn là ai á' });
+  expect(textOf(r.blocks)).toMatch(/trợ lý tìm nhà/); expect(questionOf(r.blocks).id).toBe('missing_required:areas');
+});
+test('unknown says so and lists what the app can do', async () => {
+  expect(textOf((await withNlu({ intent: 'unknown' }).handleTurn({ text: 'asdf qwer' })).blocks)).toMatch(/chưa hiểu/);
+});
+test('ask_listing_info: "căn này" is the focused listing; an index picks that listing; otherwise asks which one', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const ask = await withNlu({ intent: 'ask_listing_info' }).handleTurn({ text: 'có chỗ để xe không' });
+  expect(questionOf(ask.blocks).id).toMatch(/^unclear_reference/); expect(questionOf(ask.blocks).options).toHaveLength(ids.length);
+  const second = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn thứ 2', index: 1 }] }).handleTurn({ text: 'căn thứ 2 có chỗ để xe không' });
+  expect(textOf(second.blocks)).toContain(ids[1]); expect(textOf(second.blocks)).toMatch(/chỗ để xe/);
+  const same = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn này' }] }).handleTurn({ text: 'căn này nuôi mèo được không' });
+  expect(textOf(same.blocks)).toContain(ids[1]); expect(questionOf(same.blocks)).toBeUndefined(); expect(cardsOf(same.blocks)).toEqual([]);
+});
+test('book without naming a listing: the focused one is used; none focused → asks which one', async () => {
+  await o.handleTurn({ text: `${SEARCH}, xem thứ 7 này` });
+  const which = await withNlu({ intent: 'book' }).handleTurn({ text: 'đặt lịch xem đi' });
+  expect(questionOf(which.blocks).id).toMatch(/^unclear_reference/); expect(cardsOf(which.blocks)).toEqual([]);
+  const list = questionOf(which.blocks).options.map((x: any) => x.value);
+  const pick = list.findIndex((id: string) => data.listings.find((l: any) => l.id === id).viewing_slots.some((s: string) => s.startsWith('2026-12-19')));
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'x', index: pick }] }).handleTurn({ text: FREE });
+  const r = await withNlu({ intent: 'book' }).handleTurn({ text: 'đặt lịch xem đi' });
+  expect(cardsOf(r.blocks).find((c: any) => c.action === 'book_viewing').params.listing_id).toBe(list[pick]);
+  expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(0);
+});
+test('a listing chosen before any viewing date: asks for the date with its free days, then a typed date makes the card', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await o.handleTurn({ text: 'căn thứ 1' });
+  const q = questionOf(r.blocks); expect(q.id).toBe('missing_required:viewing_date'); expect(q.options.length).toBeGreaterThan(0);
+  const date = q.options[0].value as string; const [, m, d] = date.split('-');
+  const r2 = await o.handleTurn({ text: `chắc là ${Number(d)}/${Number(m)} đó` });
+  expect(cardsOf(r2.blocks)[0]).toMatchObject({ action: 'book_viewing' }); expect(cardsOf(r2.blocks)[0].params.slot.startsWith(date)).toBe(true);
+});
+test('compare / draft / book with nothing found yet say a list is needed first', async () => {
+  for (const intent of ['compare', 'draft_message', 'book'] as const) {
+    const r = await withNlu({ intent }).handleTurn({ text: FREE });
+    expect(textOf(r.blocks)).toMatch(/danh sách căn/); expect(cardsOf(r.blocks)).toEqual([]);
+  }
+});
+test('edit_brief that changes nothing shows the criteria in use', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const t = textOf((await withNlu({ intent: 'edit_brief' }).handleTurn({ text: 'sửa tiêu chí' })).blocks);
+  expect(t).toContain('Bình Thạnh'); expect(t).toContain('15 triệu');
+});
+test('the label drives the action when the model forgets goals', async () => {
+  await o.handleTurn({ text: SEARCH });
+  expect((await withNlu({ intent: 'compare' }).handleTurn({ text: FREE })).blocks.some((b) => b.type === 'comparison')).toBe(true);
+  expect(cardsOf((await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn 1', index: 0 }] }).handleTurn({ text: FREE })).blocks).map((c: any) => c.action)).toEqual(['send_message']);
+});
+test('after "which listing?", picking one answers the original question instead of booking it', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const q = questionOf((await withNlu({ intent: 'ask_listing_info' }).handleTurn({ text: 'có chỗ để xe không' })).blocks);
+  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[1].value } });
+  expect(textOf(r.blocks)).toContain(q.options[1].value); expect(textOf(r.blocks)).toMatch(/chỗ để xe/); expect(cardsOf(r.blocks)).toEqual([]);
 });

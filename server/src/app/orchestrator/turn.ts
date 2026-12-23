@@ -5,6 +5,7 @@ import type {
 import { BRIEF_KEYS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
+import { fold } from '@gofind/shared/normalize/text';
 import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict } from '../../core/brief/stateMachine';
 import { briefSummary } from '../../core/brief/summary';
 import { detectAmbiguities, REQUIRED_FOR_SEARCH } from '../../core/clarify/detect';
@@ -16,9 +17,10 @@ import { buildPlan } from '../../core/planner/build';
 import { validatePlan } from '../../core/planner/validate';
 import { scrubPii } from '../../core/privacy/pii';
 import { COPY, CRITERION_LABEL, fill } from '../../core/reply/copy';
+import { listingAnswer } from '../../core/reply/listingInfo';
 import { renderBlocks, type TurnOutcome } from '../../core/reply/render';
 import { dedupeListings, type DedupeGroup } from '../../core/search/dedupe';
-import type { Candidate, Relaxation } from '../../core/search/filter';
+import { isStalePrice, type Candidate, type Relaxation } from '../../core/search/filter';
 import { rankCandidates, type Ranked } from '../../core/search/rank';
 import { availableSlots } from '../../core/search/slots';
 import { createCachedLlm } from '../agents/cachedLlm';
@@ -44,11 +46,19 @@ export type OrchestratorDeps = {
 
 const SEARCH_SHOW = 5;
 const DEFAULT_N = 3;
+/** The label stands in for goals when the model leaves them empty. */
+const GOAL_OF: Partial<Record<NluOutput['intent'], string>> = { compare: 'compare', draft_message: 'draft_message:best', book: 'book:best' };
+/** "căn này", "căn đó": the listing in focus. */
+const DEICTIC = /\b(?:nay|do|ay|kia)\b/;
+/** pending_question.resume_goals entry: the listing question to answer once the user picks a listing. */
+const INFO_GOAL = 'info:';
 type SearchResult = { ranked: Ranked[]; relaxed: Relaxation[]; groups: Map<string, DedupeGroup>; maybe: Map<string, string[]> };
 type Turn = {
+  /** the user's message, PII-scrubbed */
+  text: string;
   viewer: Viewer; now: Date; brief: Brief; session: ReturnType<ReturnType<typeof createSessionsRepo>['current']>;
   out: TurnOutcome; vague: Vague[]; unresolvedRefs: string[]; intentUnknown: boolean; shown?: string[];
-  focus?: string | null; question?: Question | null; cardCreated: boolean; searched: boolean;
+  focus?: string | null; question?: Question | null; /** places the user named that have no data */ noPlace: string[]; cardCreated: boolean; searched: boolean;
   /** Goals put on hold while the user resolves a conflict; stored with the pending question. */
   resume?: string[];
 };
@@ -192,16 +202,27 @@ export function createOrchestrator(d: OrchestratorDeps) {
     return cards;
   }
 
+  /** The listing is known but the day or time is not: ask for it, offering its real free slots. */
+  function askViewing(t: Turn, id: string, key: 'viewing_date' | 'viewing_time') {
+    t.focus = id;
+    const data = optionSource(t);
+    if (!data.slots.length) { t.out.text = fill(COPY.booking_no_slots, { id }); return; }
+    t.out.text ??= fill(COPY.select_done, { id });
+    t.question = pickQuestion([{ kind: 'missing_required', key }], data);
+  }
+
   /** Book a specific listing (select / ref / quick reply), drafting the message with the template (0 tokens). */
   function bookListing(t: Turn, id: string, slot: string | null, others: string[]) {
     const date = slot ? slot.slice(0, 10) : viewingDate(t.brief);
     const l = d.svc.byId(id);
     if (!l) return;
-    if (!date) { t.focus = id; return; } // clarify asks for the date
+    if (!date) { askViewing(t, id, 'viewing_date'); return; }
     const free = slotsOf(id, date);
     const chosen = slot && free.includes(slot) ? slot : slot ? null : chooseSlot(t.brief, free);
     if (!chosen) {
-      if (!free.length) t.question = noSlotQuestion(t, id, date, others);
+      if (free.length) { askViewing(t, id, 'viewing_time'); return; }
+      t.question = noSlotQuestion(t, id, date, others);
+      if (!t.question) t.out.text = fill(COPY.booking_no_slots, { id });
       t.focus = id;
       return;
     }
@@ -247,15 +268,41 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.out.notices.push({ level: 'warn', text: COPY.financial_blocked });
   }
 
-  function selectFlow(t: Turn, index: number) {
-    const id = t.session.last_results[index];
+  function selectFlow(t: Turn, id: string | undefined) {
     const l = id ? d.svc.byId(id) : undefined;
-    if (!l) { t.out.text = COPY.select_missing; t.unresolvedRefs.push(String(index + 1)); return; }
+    if (!id || !l) { t.out.text = COPY.select_missing; return; }
     t.focus = id;
     t.out.listings = [d.svc.toView(l, t.viewer)];
     t.out.text = fill(COPY.select_done, { id });
     bookListing(t, id, null, t.session.last_results);
-    if (!t.cardCreated && !t.question) t.out.text = fill(COPY.select_done, { id });
+  }
+
+  /** Answer a question about one listing from its stored fields, 0 extra tokens. */
+  function infoFlow(t: Turn, id: string, question: string) {
+    const l = d.svc.byId(id);
+    if (!l) { t.out.text = COPY.select_missing; return; }
+    const base = d.svc.toView(l, t.viewer);
+    const v = { ...base, labels: { ...base.labels, stale_price: isStalePrice(l.price_updated_at, t.now) } };
+    t.focus = id;
+    t.out.listings = [v];
+    t.out.text = listingAnswer(v, question);
+  }
+
+  /** The action needs one listing and the user did not say which: ask, offering the current list. */
+  function askWhich(t: Turn) {
+    t.out.text = t.unresolvedRefs.length ? COPY.select_missing : COPY.which_listing;
+    t.question = pickQuestion([{ kind: 'unclear_reference' }], optionSource(t));
+  }
+
+  /** The action needs a result list and there is none: say so, and search right away when the brief is complete. */
+  function needList(t: Turn, missingCriteria: boolean) {
+    if (!missingCriteria) searchFlow(t);
+    t.out.text = [COPY.need_list, t.out.text].filter(Boolean).join(' ');
+  }
+
+  function briefText(t: Turn): string {
+    const list = BRIEF_KEYS.filter((k) => valueOf(t.brief, k) != null).map((k) => `${CRITERION_LABEL[k]} ${displayValue(k, valueOf(t.brief, k), undefined, t.now)}`);
+    return list.length ? fill(COPY.brief_current, { list: list.join('; ') }) : COPY.brief_empty;
   }
 
   function newListingsFlow(t: Turn) {
@@ -371,9 +418,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
       return 'search';
     }
     if (q.kind === 'unclear_reference') {
-      const i = t.session.last_results.indexOf(value);
-      if (i >= 0) { selectFlow(t, i); return 'none'; }
-      return 'search';
+      if (!t.session.last_results.includes(value)) return 'search';
+      const info = (q as Question & { resume_goals?: string[] }).resume_goals?.find((g) => g.startsWith(INFO_GOAL));
+      if (info) infoFlow(t, value, info.slice(INFO_GOAL.length)); else selectFlow(t, value);
+      return 'none';
     }
     if (!key) return 'search';
     const items: BriefPatchItem[] = [];
@@ -402,27 +450,51 @@ export function createOrchestrator(d: OrchestratorDeps) {
     return 'search';
   }
 
-  /** Route a turn's goals: a plan for ≥ 2 goals with the required criteria, otherwise a single flow. */
-  async function runGoals(t: Turn, nlu: NluOutput, nluIds: string[], changed: boolean) {
+  /**
+   * Route a turn's goals: a plan for ≥ 2 goals with the required criteria, otherwise a single flow.
+   * Every intent must end in an answer (turn.test.ts runs all INTENTS); a question alone is not one.
+   */
+  async function runGoals(t: Turn, nlu: NluOutput, nluIds: string[], changed: BriefKey[]) {
     const { task_id } = d.telemetry.ctx();
     const session = t.session;
     const missingForSearch = detectAmbiguities({ brief: t.brief, required: REQUIRED_FOR_SEARCH, unresolvedRefs: [], lastResultsCount: 0, vague: [], intentUnknown: false })
       .some((a) => a.kind === 'missing_required');
     const nluTokens = d.telemetry.calls().filter((c) => nluIds.includes(c.call_id)).reduce((a, c) => a + c.input_tokens + c.output_tokens, 0);
     const plan = missingForSearch ? null : buildPlan({ task_id, goals: nlu.goals, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
-    const refIdx = nlu.refs.find((r) => r.index !== undefined && session.last_results[r.index])?.index;
-    const g = new Set(nlu.goals.map((x) => x.split(':')[0]));
+    const results = session.last_results;
+    const refIdx = nlu.refs.find((r) => r.index !== undefined && results[r.index])?.index;
+    const goals = nlu.goals.length ? nlu.goals : [GOAL_OF[nlu.intent] ?? ''];
+    const g = new Set(goals.map((x) => x.split(':')[0]));
+    const { intent } = nlu;
+    // The one listing this message is about: named, else in focus, else the only one shown. Never a guess.
+    const focus = focusOf(t) ?? (results.length === 1 ? results[0] : undefined);
+    const target = refIdx !== undefined ? results[refIdx] : t.unresolvedRefs.length ? undefined : focus;
+    const viewingOnly = changed.length > 0 && changed.every((k) => k.startsWith('viewing_'));
+    const answersViewing = viewingOnly && !!session.focus_listing_id && !!(session.pending_question as Question | null)?.key?.startsWith('viewing_');
 
     if (plan) await planFlow(t, plan, nlu, nluTokens);
-    else if (g.has('search') || changed || nlu.intent === 'search' || nlu.intent === 'refine') {
+    else if (answersViewing) selectFlow(t, target ?? session.focus_listing_id!);
+    else if (g.has('search') || g.has('distance') || intent === 'search' || intent === 'refine' || (changed.length && !(viewingOnly && g.has('book')))) {
       const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
       searchFlow(t, n, missingForSearch);
-    } else if (g.has('compare') && session.last_results.length >= 2) await compareFlow(t, nlu.refs.map((r) => r.index ?? -1));
-    else if (g.has('draft_message') && session.last_results.length) draftFlow(t, session.last_results[refIdx ?? -1] ?? session.focus_listing_id ?? session.last_results[0]);
-    else if (refIdx !== undefined && (g.has('book') || nlu.intent === 'select' || nlu.intent === 'book')) selectFlow(t, refIdx);
-    else if (nlu.intent === 'new_listings') newListingsFlow(t);
-    else if (!t.unresolvedRefs.length) t.intentUnknown = true;
+    } else if (intent === 'new_listings') newListingsFlow(t);
+    else if (intent === 'smalltalk') t.out.text = COPY.smalltalk;
+    else if (intent === 'edit_brief') t.out.text = briefText(t);
+    else if (g.has('compare') || g.has('draft_message') || g.has('book') || intent === 'select' || intent === 'ask_listing_info' || t.unresolvedRefs.length) {
+      const best = /\btot nhat\b/.test(fold(t.text)) ? results[0] : undefined;
+      if (!results.length) needList(t, missingForSearch);
+      else if (g.has('compare')) {
+        if (results.length >= 2) await compareFlow(t, nlu.refs.map((r) => r.index ?? -1)); else t.out.text = fill(COPY.need_two, { n: results.length });
+      } else if (g.has('draft_message') && !t.unresolvedRefs.length) draftFlow(t, target ?? results[0]);
+      else if (intent === 'ask_listing_info') {
+        if (target) infoFlow(t, target, t.text); else { askWhich(t); t.resume = [INFO_GOAL + t.text]; }
+      } else if (target ?? best) selectFlow(t, target ?? best);
+      else askWhich(t);
+    } else if (!t.noPlace.length) { t.out.text = COPY.unknown_intent; t.intentUnknown = true; }
   }
+
+  /** The focused listing, only while it is still in the list the user sees. */
+  const focusOf = (t: Turn) => t.session.last_results.find((id) => id === t.session.focus_listing_id);
 
   // ---------- the turn ----------
   async function handleTurn(req: ChatRequest): Promise<ChatResponse> {
@@ -432,12 +504,12 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const viewer = d.viewer();
     const now = d.clock();
     const session = sessions.current(viewer.user_id, now.toISOString());
+    const text = scrubPii(req.text ?? '').text.trim();
     const t: Turn = {
-      viewer, now, session, brief: refreshStale(briefs.load(viewer.user_id), now),
+      text, noPlace: [], viewer, now, session, brief: refreshStale(briefs.load(viewer.user_id), now),
       out: { assumptions: [], notices: [], cards: [] }, vague: [], unresolvedRefs: [], intentUnknown: false,
       cardCreated: false, searched: false,
     };
-    const text = scrubPii(req.text ?? '').text.trim();
     const pending = session.pending_question as Question | null;
     let quick = req.quick_reply && pending && pending.id === req.quick_reply.question_id ? req.quick_reply : undefined;
     const userText = quick ? (pending!.options.find((o) => o.value === quick!.value)?.label ?? quick.value) : text || req.quick_reply?.value || '';
@@ -450,7 +522,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const fp = fin ? null : fastPath(text, { lastResults: session.last_results, ...(pending && { pendingQuestion: pending }) });
       if (fin) financialFlow(t, fin);
       else if (fp?.kind === 'answer') quick = { question_id: fp.question_id, value: fp.value };
-      else if (fp?.kind === 'select') selectFlow(t, fp.index);
+      else if (fp?.kind === 'select') selectFlow(t, session.last_results[fp.index]);
       else if (fp?.kind === 'new_listings') newListingsFlow(t);
       else if (fp?.kind === 'patch') nlu = { intent: 'edit_brief', goals: ['search'], patch: fp.items.map((i) => ({ ...i, mode: 'explicit' as const })), refs: [], places_raw: [], vague: [] };
       else {
@@ -465,7 +537,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       if (next === 'search' && resume) {
         // Conflict answered: resume the held goals once every conflict is settled (next conflict is asked otherwise).
         if (BRIEF_KEYS.some((k) => t.brief[k]?.pending_conflict)) { t.resume = resume; t.out.text = COPY.conflict_hold; }
-        else await runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], true);
+        else await runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], ['areas']); // the settled criteria count as changed
       } else if (next === 'search') searchFlow(t);
       else if (next === 'compare') await compareFlow(t, []);
     } else if (nlu) {
@@ -483,12 +555,17 @@ export function createOrchestrator(d: OrchestratorDeps) {
         const shown = displayValue(key, it.value, it.raw, now);
         assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : shown}`);
       }
-      for (const raw of norm.noDataPlaces) t.out.notices.push({ level: 'warn', text: fill(COPY.no_place, { raw }) });
-      for (const ref of nlu.refs) if (ref.index === undefined || !session.last_results[ref.index]) t.unresolvedRefs.push(ref.raw);
+      t.noPlace = norm.noDataPlaces;
+      for (const ref of nlu.refs) {
+        const known = ref.index !== undefined ? !!session.last_results[ref.index] : !!focusOf(t) && DEICTIC.test(fold(ref.raw));
+        if (!known) t.unresolvedRefs.push(ref.raw);
+      }
 
       // A conflict with the saved brief: run nothing on stale values; ask once, hold the goals (spec §8.4 replan_if).
       if (applied.conflicts.length) { t.resume = nlu.goals; t.out.text = COPY.conflict_hold; }
-      else await runGoals(t, nlu, nluIds, applied.changed.length > 0);
+      else await runGoals(t, nlu, nluIds, applied.changed);
+      // What was asked comes first: a place without data is the answer, not a footnote under the listings.
+      if (t.noPlace.length) t.out.text = [...t.noPlace.map((raw) => fill(COPY.no_place, { raw })), t.out.text].filter(Boolean).join(' ');
     }
 
     // ≤ 1 question: a flow's own question wins; otherwise the clarify module picks one.
