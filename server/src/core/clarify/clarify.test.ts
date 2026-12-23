@@ -165,3 +165,11 @@ test('several conflicts in one message become ONE combined question (keep old / 
   expect(q.text.split('?')).toHaveLength(2);
   expect(q.options.map((o) => o.value)).toEqual(['old', 'new']);
 });
+
+test('a vague value that cannot be offered as options is not asked; the next ambiguity is', () => {
+  expect(pickQuestion([{ kind: 'vague_value', key: 'feat', raw: 'có ban công không' }], src)).toBeNull();
+  const q = pickQuestion([{ kind: 'vague_value', key: 'feat', raw: 'có ban công không' }, { kind: 'vague_value', key: 'viewing_date', raw: 'cuối tuần' }], src)!;
+  expect(q.id).toBe('vague_value:viewing_date');
+  expect(pickQuestion([{ kind: 'vague_value', key: 'pet', raw: 'bé cưng' }], src)!.options.map((o) => o.value)).toEqual(['cat', 'dog', 'none']);
+  expect(pickQuestion([{ kind: 'vague_value', key: 'bedrooms', raw: 'vài phòng' }], src)!.options.length).toBeGreaterThan(0);
+});
