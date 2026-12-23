@@ -3,7 +3,8 @@
  *
  *   LLM_BASE_URL=http://localhost:20128/v1 LLM_MODEL=<model> LLM_API_KEY=… node --import tsx scripts/nlu-eval/run.ts [label or id…]
  *
- * Env: CONCURRENCY (default 4), OUT (default .superpowers/nlu-eval), MOCK=1 to grade the rule parser instead of a model.
+ * Env: CONCURRENCY (default 4), OUT (default .superpowers/nlu-eval), MOCK=1 to grade the rule parser instead of a model,
+ * GAP_MS (least time between two model calls, default 4500 ≈ 13 calls a minute; 0 = none), RATE_WAIT_MS (first wait after a rate refusal, default 15000).
  * Every sentence goes through the app's own nlu agent: same prompt, same client, same call log. Two readings are graded:
  *   model: what the model returned;
  *   final: that reading after code checked it against the message (reconcile) and normalized the values.
@@ -22,6 +23,7 @@ import { openDb } from '../../server/src/infra/db/db';
 import { createLlm } from '../../server/src/infra/llm/client';
 import { createKeyStore } from '../../server/src/infra/llm/keyStore';
 import { createTelemetry } from '../../server/src/infra/repos/telemetry';
+import { pacedFetch } from '../lib/pacedFetch';
 import { CASES } from './cases';
 import { grade, type Case } from './grade';
 
@@ -35,7 +37,11 @@ if (!MOCK && !(LLM_BASE_URL && LLM_MODEL && LLM_API_KEY)) { console.error('Set L
 const telemetry = createTelemetry(openDb(':memory:'), { now: () => NOW });
 const keys = createKeyStore();
 if (!MOCK) keys.set({ baseUrl: LLM_BASE_URL, model: LLM_MODEL, apiKey: LLM_API_KEY });
-const client = createLlm({ fetch: (...a) => fetch(...a), keys, telemetry, mock: mockResponder });
+/** With a real model, calls are spaced out and a rate refusal is waited out (see scripts/lib/pacedFetch.ts). */
+const GAP_MS = MOCK ? 0 : Number(process.env.GAP_MS ?? 4500);
+const paced = pacedFetch((...a) => fetch(...a), { gapMs: GAP_MS, waitMs: Number(process.env.RATE_WAIT_MS ?? 15_000),
+  onWait: (ms, n) => console.log(`  … bị giới hạn gọi, chờ ${Math.round(ms / 1000)}s rồi gửi lại (lần ${n})`) });
+const client = createLlm({ fetch: paced, keys, telemetry, mock: mockResponder });
 const safe = (s: string) => (LLM_API_KEY ? s.split(LLM_API_KEY).join('***') : s);
 
 type Row = { id: string; label: string; set: Case['set']; text: string; source: 'model' | 'rule'; raw: string[]; model: NluOutput; final: NluOutput; values: Record<string, unknown>; missModel: string[]; missFinal: string[] };
@@ -50,7 +56,7 @@ async function play(c: Case): Promise<Row> {
   const final = reconcile(output, text, { lastResults: listingIds.slice(0, c.ctx?.list ?? 0), listingIds, places: seed.places, booking: !!c.ctx?.booking }).nlu;
   const values = Object.fromEntries(normalizePatch(final, NOW, seed.places).items.map((i) => [i.key, i.value]));
   // A reading that came from the rule parser because the model failed twice is not the model's: it counts as a miss.
-  const missModel = source === 'rule' ? ['model không trả được JSON hợp lệ'] : grade(c.want, output);
+  const missModel = source !== 'rule' ? grade(c.want, output) : [raw.at(-1)?.startsWith('ERROR') ? 'gọi model lỗi (chưa phải model đọc sai)' : 'model không trả được JSON hợp lệ'];
   return { id: c.id, label: c.label, set: c.set, text: c.text, source, raw, model: output, final, values, missModel, missFinal: grade(c.want, final, values) };
 }
 
@@ -78,10 +84,12 @@ const table = [
 ];
 const calls = telemetry.calls();
 const usage = `${calls.length} lần gọi model, ${calls.filter((c) => c.status !== 'ok').length} lỗi, trung bình ${Math.round(calls.reduce((a, c) => a + c.input_tokens, 0) / Math.max(1, calls.length))} token vào / ${Math.round(calls.reduce((a, c) => a + c.output_tokens, 0) / Math.max(1, calls.length))} token ra mỗi lần`;
+const unanswered = rows.filter((r) => r.source === 'rule' && r.raw.at(-1)?.startsWith('ERROR')).length;
+const pace = MOCK ? [] : [`${paced.waits()} lần phải chờ vì giới hạn gọi; ${unanswered} câu model không trả lời được${unanswered ? ' (bảng dưới tính các câu này là trượt: hãy chạy lại riêng chúng trước khi kết luận)' : ''}.`, ''];
 const failed = rows.filter((r) => r.missModel.length || r.missFinal.length);
 const one = (o: unknown) => JSON.stringify(o);
 const report = [
-  `# Chấm nhãn NLU — ${MOCK ? 'bộ luật (không có model)' : LLM_MODEL}`, '', `${rows.length} câu. ${usage}.`, '',
+  `# Chấm nhãn NLU — ${MOCK ? 'bộ luật (không có model)' : LLM_MODEL}`, '', `${rows.length} câu. ${usage}.`, '', ...pace,
   '"model": đúng như model trả về. "sau khi code kiểm": sau `reconcile` và chuẩn hoá giá trị, là thứ app thực sự dùng.', '', ...table, '',
   `## ${failed.length} câu chưa đạt`, '',
   ...failed.flatMap((r) => [
@@ -93,4 +101,4 @@ const report = [
 ].join('\n');
 writeFileSync(join(OUT, 'report.md'), report);
 writeFileSync(join(OUT, 'results.json'), JSON.stringify({ model: MOCK ? 'mock' : LLM_MODEL, rows }, null, 1));
-console.log(`\n${table.join('\n')}\n\n${usage}\nBáo cáo: ${join(OUT, 'report.md')}`);
+console.log(`\n${table.join('\n')}\n\n${usage}\n${pace.join('')}\nBáo cáo: ${join(OUT, 'report.md')}`);
