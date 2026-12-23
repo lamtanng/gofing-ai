@@ -235,6 +235,7 @@ stateDiagram-v2
 - **Không bao giờ lưu, không bao giờ gửi model:** SĐT, email, CCCD/CMND, số tài khoản, kể cả khi user tự gõ. `scrubPii` thay bằng `[SĐT]`, `[EMAIL]`… và giữ từ khoá (`stk [STK]`).
 - **SĐT chủ nhà:** model không nhận, kể cả bản đã che. Gộp trùng chỉ dùng `phoneHash` (HMAC-SHA256 có secret nội bộ), không hiển thị, không gửi model.
 - **Tên chủ nhà:** model nhận ở hai chỗ, vì đề chỉ cấm số điện thoại. Lúc soạn tin nhắn: tên chủ của căn được chọn, để có câu chào. Lúc đọc câu của user: tên chủ của các căn đang hiện (`state.owners`, theo thứ tự hiển thị, tối đa 10), để "căn của a Phúc" chỉ đúng căn. Model trả lại tên, code tự tra ra căn. Tên chỉ giữ chữ cái (bỏ mọi chữ số nên không thể lọt SĐT), bỏ phần trong ngoặc, cắt 30 ký tự.
+- **Số căn hiện ra:** sau một lần tìm, danh sách hiện tối đa 10 căn (bằng số tên chủ gửi model); user nêu số thì theo số đó. Nhiều hơn 10 thì câu trả lời ghi rõ đang hiện 10 căn xếp hạng cao nhất. So sánh cả màn hình chỉ gửi 5 căn xếp hạng cao nhất cho composer.
 - **Mô tả tin:** không gửi model. Đặc điểm (ban công, thang máy, nội thất, máy giặt, chỗ để xe, bảo vệ, gần chợ) trích bằng từ khoá trong code (`extractFeatures`, có xử lý phủ định "không có…").
 - **Xem, sửa, xoá:** tab Nhu cầu (Search Brief) có Sửa / Xoá từng tiêu chí, Xác nhận cho tiêu chí `inferred`/`stale`, và "Xoá toàn bộ trí nhớ"; hiện nguồn và thời điểm chốt.
 
@@ -735,7 +736,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (24/12/2026, nhánh `feat/post-deadline`): **78 file, 1.117 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (24/12/2026, nhánh `feat/post-deadline`): **78 file, 1.118 test pass**, `npm run typecheck` sạch.
 
 Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (107 câu có đáp án, gửi kèm `state` như app, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"; nhãn `shortcut` là 8 câu ngắn mà bước đường tắt đang đọc, để biết model đọc chúng tốt tới đâu). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật. `scripts/journeys` còn chạy được với `REPLAY=<thư mục của một lần chạy thật>`: app nhận lại đúng các câu model đã trả ở lần đó, không cần key. Cách này chỉ kiểm tra được thay đổi ở code; sửa prompt thì phải chạy lại với model thật.
 
