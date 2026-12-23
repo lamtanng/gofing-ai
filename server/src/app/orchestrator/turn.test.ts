@@ -1006,3 +1006,36 @@ test('booking another listing leaves the waiting message of a booked one alone; 
   expect(gate.listPending().filter((c) => c.action === 'book_viewing')).toHaveLength(1); expect(gate.listPending().filter((c) => c.action === 'send_message')).toHaveLength(1);
   expect(bookCardOf(again.blocks).params.slot).toBe('2026-12-21T18:30:00+07:00');
 });
+
+// ---- found by replaying Gemini's own readings (nlu-eval and journeys of 23/12/2026) ----
+test('"đặt lịch xem căn tốt nhất" said together with the criteria: search first, then both cards, even when the model names no search', async () => {
+  const r = await withNlu({ intent: 'search', goals: ['book:best', 'draft_message:best'], patch: [
+    { key: 'bedrooms', raw: '2 phòng ngủ', mode: 'inferred' }, { key: 'areas', raw: 'Phú Nhuận', value: ['Quận Phú Nhuận'], mode: 'explicit' },
+    { key: 'budget_max_vnd', raw: 'dưới 12 triệu', plain: '12 triệu', mode: 'explicit' }, { key: 'pet', raw: 'nuôi được mèo', value: 'cat', mode: 'explicit' },
+    { key: 'viewing_date', raw: 'thứ 7', plain: 'thứ 7', mode: 'explicit' }] as any,
+  }).handleTurn({ text: 'Kiếm nhà 2 phòng ngủ Phú Nhuận dưới 12 triệu nuôi được mèo, đặt lịch xem căn tốt nhất thứ 7 và nhắn chủ nhà' });
+  const ls = listingsOf(r.blocks);
+  expect(ls.length).toBeGreaterThan(0); expect(ls.every((l: any) => l.area === 'Phú Nhuận')).toBe(true);
+  const cards = cardsOf(r.blocks);
+  expect(cards.map((c: any) => c.action)).toEqual(['book_viewing', 'send_message']);
+  expect(cards[0].params.listing_id).toBe(ls[0].id); expect(cards[0].params.slot.startsWith('2026-12-19')).toBe(true);
+  expect(textOf(r.blocks)).not.toMatch(/chưa rõ bạn nói căn nào/);
+});
+test('"đặt lịch căn tốt nhất" about the list on screen stays with that list: no new search', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'book', goals: ['book:best'], patch: [{ key: 'viewing_date', raw: 'thứ 7', mode: 'explicit' }] }).handleTurn({ text: 'đặt lịch xem căn tốt nhất thứ 7 nha' });
+  expect(cardsOf(r.blocks)[0]?.params.listing_id).toBe(shown[0]);
+});
+test('"căn 1 với căn 3 căn nào ngon hơn": those two are compared', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'compare', goals: ['compare'], refs: [{ raw: 'căn 1', index: 0 }, { raw: 'căn 3', index: 2 }] }).handleTurn({ text: 'căn 1 với căn 3 căn nào ngon hơn' });
+  const cmp = r.blocks.find((b) => b.type === 'comparison') as any;
+  expect(cmp?.table.map((x: any) => x.id)).toEqual([shown[0], shown[2]]); expect(answerOf(r.blocks)).not.toBe('');
+});
+test('a place worded differently by the model and without data is said to be missing, not answered with the same list', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'refine', goals: ['search', 'distance:trường Bách Khoa'], patch: [{ key: 'landmark', raw: 'trường Bách Khoa', mode: 'explicit' }], places_raw: ['trường Bách Khoa'] })
+    .handleTurn({ text: 'con mình học Bách Khoa, tính giúp căn nào gần trường' });
+  expect(textOf(r.blocks)).toBe('Chưa có dữ liệu địa điểm "trường Bách Khoa" nên chưa tính được quãng đường.');
+  expect(listingsOf(r.blocks)).toEqual([]); // the old list is not shown again as if it answered
+});
