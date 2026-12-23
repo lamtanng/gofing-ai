@@ -11,19 +11,28 @@ const SOURCE = 'user_message';
 const RENT_MIN = 500_000, RENT_MAX = 500_000_000;
 const NUM_WORD: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5 };
 
+const PETS: readonly string[] = ['cat', 'dog', 'both', 'none'] satisfies PetWish[];
+
 function pet(raw: string): PetWish | null {
-  const f = fold(raw);
-  if (/\bkhong\b/.test(f)) return 'none';
-  const dog = /\b(cho|cun)\b/.test(f), cat = /\bmeo\b/.test(f);
+  const lower = raw.normalize('NFC').toLowerCase();
+  const plain = !/[\u0300-\u036fđ]/.test(lower.normalize('NFD')); // typed without accents
+  const f = fold(raw).replace(/\s*(?:duoc|dc)?\s*(?:khong|ko|k|hong|hem)\s*[?.!]*$/, ''); // "… được không?" asks, it does not refuse
+  if (/\b(?:khong|ko|k|khoi)\s+(?:co\s+|can\s+)?(?:nuoi|thu cung|pet|cho|meo)\b/.test(f) || /\bno pets?\b/.test(f)) return 'none';
+  // Folded "cho" is also the very common "cho" (for/allow): a dog needs its accent, or "nuoi cho" in accent-free text.
+  const dog = /chó|cún/.test(lower) || /\bdogs?\b/.test(f) || (plain && /\b(?:nuoi|con|be)\s+(?:\d+\s+)?(?:con\s+)?(?:cho|cun)\b|^(?:cho|cun)$/.test(f));
+  const cat = /\b(?:meo|cats?)\b/.test(f);
   if (dog && cat) return 'both';
   if (dog) return 'dog';
   if (cat) return 'cat';
-  return /\b(thu cung|pet)\b/.test(f) ? 'both' : null;
+  return /\b(thu cung|pets?)\b/.test(f) ? 'both' : null;
 }
 
 function bedrooms(raw: string): number | null {
   const f = fold(raw);
   if (/\bstudio\b/.test(f)) return 0;
+  // "4 người…, cần căn 3 phòng ngủ": the number of rooms is what was asked for, not the head count.
+  const rooms = /(\d{1,2})\s*(?:phong|pn|bedrooms?|br)\b|\b(mot|hai|ba|bon|nam)\s+(?:phong|pn)\b/.exec(f);
+  if (rooms) return rooms[1] ? Number(rooms[1]) : NUM_WORD[rooms[2]];
   const h = householdRooms(f);
   if (h && !/phong|pn/.test(f)) return h.rooms;
   const m = /(\d{1,2})|\b(mot|hai|ba|bon|nam)\b/.exec(f);
@@ -42,10 +51,13 @@ const plausibleRent = (v: unknown): v is number => typeof v === 'number' && v >=
 /**
  * The ONLY place raw spans (from the model or the rule parser) become Brief values. Anything that does not
  * normalize cleanly is reported as vague instead of guessed; unknown landmarks go to noDataPlaces.
- * For areas and budget the model may add its own `value`. Code checks it and uses it only for what the rules cannot
+ * For areas, budget and pet the model may add its own `value`. Code checks it and uses it only for what the rules cannot
  * read in the span ("Thảo Điền", "chục triệu"); such items become 'inferred' and their keys are listed in `guessed`.
+ * `exclude`: districts the user ruled out; they are never part of the stated areas.
  */
-export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { items: BriefPatchItem[]; vague: Vague[]; noDataPlaces: string[]; guessed: BriefKey[] } {
+export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { items: BriefPatchItem[]; vague: Vague[]; noDataPlaces: string[]; guessed: BriefKey[]; exclude: string[] } {
+  const exclude = [...new Set((nlu.exclude_areas ?? []).flatMap(areasIn))];
+  const wanted = (areas: string[]) => areas.filter((a) => !exclude.includes(a));
   const items: BriefPatchItem[] = [];
   const vague: Vague[] = [...nlu.vague];
   const noDataPlaces: string[] = [];
@@ -65,11 +77,13 @@ export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { it
   for (const { key, raw, value, mode } of nlu.patch) {
     switch (key) {
       case 'areas': {
-        const areas = [...new Set(raw.split(/\||,|\bhoặc\b|\bhoac\b|\bvà\b|\bva\b|\//i).flatMap(areasIn))];
-        const extra = (Array.isArray(value) ? [...new Set(value.flatMap(areasIn))] : []).filter((a) => !areas.includes(a));
-        if (extra.length) pushGuess('areas', [...areas, ...extra], raw);
-        else if (areas.length) push('areas', areas, mode, raw);
-        else vague.push({ key, raw });
+        const named = [...new Set(raw.split(/\||,|\bhoặc\b|\bhoac\b|\bvà\b|\bva\b|\//i).flatMap(areasIn))];
+        const areas = wanted(named);
+        // Districts the user named are the whole answer; the model's value only stands in for a name the table lacks.
+        const guess = named.length ? [] : wanted(Array.isArray(value) ? [...new Set(value.flatMap(areasIn))] : []);
+        if (areas.length) push('areas', areas, mode, raw);
+        else if (guess.length) pushGuess('areas', guess, raw);
+        else if (!named.length) vague.push({ key, raw });
         break;
       }
       case 'budget_max_vnd':
@@ -84,7 +98,13 @@ export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { it
         break;
       }
       case 'bedrooms': { const n = bedrooms(raw); if (n === null) vague.push({ key, raw }); else push(key, n, mode, raw); break; }
-      case 'pet': { const p = pet(raw); if (!p) vague.push({ key, raw }); else push(key, p, mode, raw); break; }
+      case 'pet': {
+        const p = pet(raw);
+        if (p) push(key, p, mode, raw);
+        else if (typeof value === 'string' && PETS.includes(value)) pushGuess(key, value, raw);
+        else vague.push({ key, raw });
+        break;
+      }
       case 'size_min_m2': {
         const m = /(\d+(?:[.,]\d+)?)/.exec(raw);
         if (m) push(key, Number(m[1].replace(',', '.')), mode, raw); else vague.push({ key, raw });
@@ -115,5 +135,6 @@ export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { it
     if ('place_id' in r) push('landmark', r.place_id, mode, raw);
     else if (!noDataPlaces.includes(raw)) noDataPlaces.push(raw);
   }
-  return { items, vague, noDataPlaces, guessed };
+  // A value read cleanly is not also asked about ("thứ 7" in both patch and vague).
+  return { items, vague: vague.filter((v) => !items.some((i) => i.key === v.key)), noDataPlaces, guessed, exclude };
 }

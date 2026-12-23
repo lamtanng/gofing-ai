@@ -95,3 +95,37 @@ test('an implausible monthly rent from the model stays vague', () => {
 test('a value on other keys is ignored: dates are always computed by code', () => {
   expect(val(withValue('viewing_date', 'thứ 7 này', ['2027-01-01']), 'viewing_date')).toBe('2026-12-19');
 });
+
+const petOf = (raw: string, value?: unknown) => normalizePatch(nlu([{ key: 'pet', raw, mode: 'explicit', ...(value !== undefined && { value }) } as any]), THU, []);
+test('pet: a question or the word "cho" is not a wish', () => {
+  const pet = (raw: string) => val(petOf(raw), 'pet');
+  expect(pet('nuôi chó được không')).toBe('dog'); expect(pet('nuôi mèo được không')).toBe('cat');
+  expect(pet('pet friendly cho cat')).toBe('cat'); expect(pet('cho nuôi mèo')).toBe('cat'); expect(pet('dog')).toBe('dog');
+  expect(pet('không nuôi mèo nữa')).toBe('none'); expect(pet('ko nuôi thú cưng')).toBe('none');
+  expect(pet('nuoi cho')).toBe('dog'); expect(pet('cho nuoi meo')).toBe('cat'); expect(pet('chó và mèo')).toBe('both'); expect(pet('nuôi thú cưng')).toBe('both');
+});
+test('pet: the model value is used only when the words cannot be read, and is shown as a guess', () => {
+  const o = petOf('bé corgi', 'dog'); expect(val(o, 'pet')).toBe('dog'); expect(o.guessed).toEqual(['pet']);
+  expect(val(petOf('nuôi mèo', 'dog'), 'pet')).toBe('cat'); expect(petOf('nuôi mèo', 'dog').guessed).toEqual([]);
+  expect(val(petOf('bé corgi', 'rabbit'), 'pet')).toBeUndefined();
+});
+test('bedrooms: the number of rooms wins over the head count', () => {
+  const br = (raw: string) => val(normalizePatch(nlu([e('bedrooms', raw)]), THU, []), 'bedrooms');
+  expect(br('4 người gồm 2 con nhỏ, cần căn 3 phòng ngủ')).toBe(3); expect(br('2 người lớn và 1 bé')).toBe(2);
+  expect(br('hai phòng nghen con')).toBe(2); expect(br('2 bedrooms')).toBe(2);
+});
+test('areas: districts in the words are the whole answer; the model value only turns a neighbourhood into a district', () => {
+  const a = (raw: string, value: string[]) => normalizePatch(nlu([{ key: 'areas', raw, value, mode: 'explicit' }]), THU, []);
+  expect(val(a('Phú Nhuận', ['Phú Nhuận', 'Quận 7']), 'areas')).toEqual(['Phú Nhuận']); expect(a('Phú Nhuận', ['Phú Nhuận', 'Quận 7']).guessed).toEqual([]);
+  expect(val(a('Thảo Điền', ['Thủ Đức']), 'areas')).toEqual(['Thủ Đức']); expect(a('Thảo Điền', ['Thủ Đức']).guessed).toEqual(['areas']);
+});
+test('a value read cleanly is not also asked about as vague', () => {
+  const o = normalizePatch({ ...nlu([e('viewing_date', 'chủ nhật này')]), vague: [{ key: 'viewing_date', raw: 'chủ nhật này' }, { key: 'budget_max_vnd', raw: 'rẻ rẻ' }] }, THU, []);
+  expect(o.vague).toEqual([{ key: 'budget_max_vnd', raw: 'rẻ rẻ' }]);
+});
+test('excluded districts are taken out of the stated areas and reported', () => {
+  const o = normalizePatch({ ...nlu([e('areas', 'Quận 7 với Thủ Đức')]), exclude_areas: ['Quận 7', 'thủ đức'] }, THU, []);
+  expect(val(o, 'areas')).toBeUndefined(); expect(o.vague).toEqual([]); expect(o.exclude).toEqual(['Quận 7', 'Thủ Đức']);
+  const kept = normalizePatch({ ...nlu([e('areas', 'Bình Thạnh, Gò Vấp')]), exclude_areas: ['Gò Vấp'] }, THU, []);
+  expect(val(kept, 'areas')).toEqual(['Bình Thạnh']);
+});
