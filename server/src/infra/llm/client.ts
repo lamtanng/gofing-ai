@@ -60,13 +60,14 @@ export function createLlm(deps: LlmDeps) {
   const timeoutMs = deps.timeoutMs ?? TIMEOUT_MS;
 
   function log(req: LlmRequest, call_id: string, f: {
-    model: string; status: 'ok' | 'error'; usage: Usage; source: UsageSource; latency: number; retry_of?: string;
+    model: string; status: 'ok' | 'error'; usage: Usage; source: UsageSource; latency: number; retry_of?: string; error?: string;
   }) {
     const c = deps.telemetry.ctx();
     deps.telemetry.record({
       call_id, run_id: c.run_id, task_id: c.task_id, turn: c.turn, agent: req.agent, subtask_id: req.subtask_id ?? null,
       purpose: req.purpose, input_tokens: f.usage.input, cached_input_tokens: f.usage.cached, output_tokens: f.usage.output,
       usage_source: f.source, retry_of: f.retry_of ?? null, latency_ms: f.latency, model: f.model, status: f.status,
+      ...(f.error && { error_code: /^(?:http_\d{3}|[a-z_]+)/.exec(f.error)?.[0] ?? 'unknown' }), // the code only: the rest is provider text
     });
   }
 
@@ -131,7 +132,7 @@ export function createLlm(deps: LlmDeps) {
       const error = isTimeout(e) ? 'timeout' : sanitizeError(`network_error: ${errorText(e)}`, cfg.apiKey);
       result = { ok: false, error, call_id, call_ids: [call_id] };
     }
-    log(req, call_id, { model: cfg.model, status: result.ok ? 'ok' : 'error', usage, source, latency: perfNow() - t0, retry_of });
+    log(req, call_id, { model: cfg.model, status: result.ok ? 'ok' : 'error', usage, source, latency: perfNow() - t0, retry_of, ...(!result.ok && { error: result.error }) });
     return { result, jsonRejected };
   }
 

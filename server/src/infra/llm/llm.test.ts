@@ -226,3 +226,11 @@ test('gateway that streams unless told not to (9router) → plain JSON answer wi
   expect(r).toMatchObject({ ok: true, text: '{"ok":true}' });
   expect(tel.calls().at(-1)).toMatchObject({ usage_source: 'provider', input_tokens: 5, output_tokens: 1 });
 });
+
+test('a failed call is logged with its error code only, never the provider text', async () => {
+  const f = fakeFetch([{ status: 429, body: { error: { message: `rate limited for ${KEY} 0901234567` } } }]);
+  await llm(f).call(req);
+  const c = tel.calls().slice(-1)[0]; expect(c).toMatchObject({ status: 'error', error_code: 'http_429' });
+  expect(JSON.stringify(c)).not.toMatch(/rate limited|SECRET|0901234567/);
+  await llm(fakeFetch([ok])).call(req); expect(tel.calls().slice(-1)[0].error_code).toBeUndefined();
+});

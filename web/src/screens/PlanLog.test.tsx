@@ -55,3 +55,8 @@ test('without a plan it says so', async () => {
   expect(await screen.findByText(/Chưa có kế hoạch/)).toBeTruthy();
   expect(api.getPlan).not.toHaveBeenCalled();
 });
+test('a failed model call shows its error code', async () => {
+  const api = mockApi({ getLog: () => ({ latest_plan_id: null, calls: [{ ...call('c1', 1, 'nlu', 100, 0), status: 'error', error_code: 'http_503' }] }), getAudit: () => [] });
+  renderWithApi(<PlanLog />, api);
+  expect(await screen.findByText(/lỗi http_503/)).toBeTruthy();
+});

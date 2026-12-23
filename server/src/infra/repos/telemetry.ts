@@ -17,25 +17,28 @@ const K_RUN = 'run_id';
 const K_TASK = 'task_id';
 const K_HITS = 'cache_hits'; // { [task_id]: { [agent]: n } }
 
-type Row = Record<(typeof COLS)[number], string | number | null>;
+type Row = Record<(typeof COLS)[number] | 'error_code', string | number | null>;
 const toCall = (r: Row): StoredCall => ({
   call_id: r.call_id as string, run_id: r.run_id as string, task_id: r.task_id as string, turn: Number(r.turn),
   agent: r.agent as string, subtask_id: (r.subtask_id as string | null) ?? null, purpose: r.purpose as string,
   input_tokens: Number(r.input_tokens), cached_input_tokens: Number(r.cached_input_tokens), output_tokens: Number(r.output_tokens),
   usage_source: r.usage_source as UsageSource, retry_of: (r.retry_of as string | null) ?? null, latency_ms: Number(r.latency_ms),
   model: r.model as string, status: r.status as 'ok' | 'error', at: r.at as string,
+  ...(r.error_code !== null && { error_code: r.error_code as string }),
 });
 
 /**
- * Owns tables `llm_calls` and `turns`, plus the app_state keys `run_id`, `task_id`, `cache_hits`.
- * Rows hold only ids, counters and labels: never prompts, responses, error text or credentials.
+ * Owns tables `llm_calls`, `llm_call_errors` and `turns`, plus the app_state keys `run_id`, `task_id`, `cache_hits`.
+ * Rows hold only ids, counters, labels and error codes: never prompts, responses, error text or credentials.
  */
 export function createTelemetry(db: Db, opts: { now?: () => Date } = {}) {
   const now = opts.now ?? (() => new Date());
   const state = createAppStateRepo(db);
   const ins = db.prepare(`INSERT INTO llm_calls(${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')})`);
-  const selAll = db.prepare(`SELECT * FROM llm_calls ORDER BY rowid`);
-  const selTask = db.prepare(`SELECT * FROM llm_calls WHERE task_id = ? ORDER BY rowid`);
+  const insErr = db.prepare(`INSERT INTO llm_call_errors(call_id, code) VALUES (?, ?)`);
+  const SELECT = `SELECT c.*, e.code AS error_code FROM llm_calls c LEFT JOIN llm_call_errors e ON e.call_id = c.call_id`;
+  const selAll = db.prepare(`${SELECT} ORDER BY c.rowid`);
+  const selTask = db.prepare(`${SELECT} WHERE c.task_id = ? ORDER BY c.rowid`);
   const maxTurn = db.prepare(`SELECT COALESCE(MAX(turn), 0) AS t FROM turns WHERE task_id = ?`);
   const insTurn = db.prepare(`INSERT INTO turns(task_id, turn, started_at) VALUES (?, ?, ?)`);
   const setDur = db.prepare(`UPDATE turns SET duration_ms = ? WHERE task_id = ? AND turn = ?`);
@@ -58,6 +61,7 @@ export function createTelemetry(db: Db, opts: { now?: () => Date } = {}) {
       const row: StoredCall = { ...r, subtask_id: r.subtask_id ?? null, retry_of: r.retry_of ?? null,
         latency_ms: Math.max(0, Math.round(r.latency_ms)), at: now().toISOString() };
       ins.run(...COLS.map((c) => row[c] as string | number | null));
+      if (r.error_code) insErr.run(r.call_id, r.error_code);
     },
     calls: (task_id?: string): StoredCall[] =>
       ((task_id === undefined ? selAll.all() : selTask.all(task_id)) as Row[]).map(toCall),

@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS llm_calls (
   output_tokens INTEGER NOT NULL, usage_source TEXT NOT NULL, retry_of TEXT, latency_ms INTEGER NOT NULL,
   model TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL
 );
+-- its own table, not a column: databases created before it keep working. A code only (http_429, timeout), never provider text.
+CREATE TABLE IF NOT EXISTS llm_call_errors (call_id TEXT PRIMARY KEY, code TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turns (
   task_id TEXT NOT NULL, turn INTEGER NOT NULL, started_at TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (task_id, turn)
@@ -64,5 +66,5 @@ CREATE TABLE IF NOT EXISTS turns (
 
 export const ALL_TABLES = [
   'app_state', 'listings', 'places', 'brief_criteria', 'user_state', 'user_known_listings', 'sessions', 'messages', 'plans', 'subtasks',
-  'confirmations', 'bookings', 'sent_messages', 'audit_log', 'llm_calls', 'turns',
+  'confirmations', 'bookings', 'sent_messages', 'audit_log', 'llm_calls', 'llm_call_errors', 'turns',
 ] as const;
