@@ -1,4 +1,4 @@
-import { ComposerOutputSchema, type ComposerCard, type ComposerInput, type ComposerOutput, type ListingView } from '@gofind/shared/contracts';
+import { ComposerOutputSchema, type ComposerCard, type ComposerFacts, type ComposerInput, type ComposerOutput, type ListingView } from '@gofind/shared/contracts';
 import { formatVnd } from '@gofind/shared/normalize/money';
 import { fold } from '@gofind/shared/normalize/text';
 import { COPY, fill } from '../../core/reply/copy';
@@ -20,7 +20,7 @@ export function toComposerCard(v: ListingView): ComposerCard {
   return {
     id: v.id,
     area: sanitizeField(v.area),
-    price_tr: Math.round(v.price_vnd / 1e5) / 10,
+    price: formatVnd(v.price_vnd),
     br: v.bedrooms,
     m2: v.size_m2,
     ...(v.distance && { km: Math.round(v.distance.km * 10) / 10 }),
@@ -29,6 +29,22 @@ export function toComposerCard(v: ListingView): ComposerCard {
     feat: v.feat.slice(0, 7),
   };
 }
+
+/** Which listing is cheapest / largest / nearest, only where one clearly is; undefined for a single listing. */
+export function composerFacts(top: ListingView[]): ComposerFacts | undefined {
+  if (top.length < 2) return undefined;
+  const only = (score: (v: ListingView) => number | undefined) => {
+    const scored = top.map((v) => ({ id: v.id, x: score(v) }));
+    if (scored.some((s) => s.x === undefined)) return undefined;
+    const min = Math.min(...scored.map((s) => s.x!));
+    const best = scored.filter((s) => s.x === min);
+    return best.length === 1 ? best[0].id : undefined;
+  };
+  const cheapest = only((v) => v.price_vnd), largest = only((v) => -v.size_m2), nearest = only((v) => v.distance?.km);
+  return { ...(cheapest && { cheapest }), ...(largest && { largest }), ...(nearest && { nearest }) };
+}
+
+const BILLION = /(?<![\p{L}])t[ỷỉ](?![\p{L}])/iu;
 
 /** Code-side checks the model cannot talk its way around. */
 export function validateComposer(o: ComposerOutput, i: ComposerInput): boolean {
@@ -40,19 +56,20 @@ export function validateComposer(o: ComposerOutput, i: ComposerInput): boolean {
   const fm = fold(o.message);
   if (!i.ask.every((a) => fm.includes(fold(a)))) return false;
   if (i.top.some((c) => c.stale) && /trong ngan sach/.test(fold(all))) return false;
+  if (BILLION.test(all) && !i.top.some((c) => BILLION.test(c.price))) return false; // rents are in "triệu": "10,2 tỷ" is a misread unit
   return true;
 }
 
 /** Deterministic fallback (0 tokens). Always passes validateComposer. */
 export function templateComposer(i: ComposerInput): ComposerOutput {
   const line = (c: ComposerCard) => {
-    const parts = [`${formatVnd(Math.round(c.price_tr * 1e6))}`, `${c.br}PN`, `${c.m2} m²`];
+    const parts = [c.price, `${c.br}PN`, `${c.m2} m²`];
     if (c.km !== undefined) parts.push(fill(COPY.composer_distance, { km: String(c.km).replace('.', ',') }));
     if (c.feat.length) parts.push(c.feat.slice(0, 3).join(', '));
     return `${c.id} (${c.area}): ${parts.join(', ')}${c.stale ? `. ${COPY.label_stale_price}` : ''}.`;
   };
   let compare = [...i.top.map(line), fill(COPY.composer_best, { id: i.best })].join('\n');
-  if (compare.length > 600) compare = [...i.top.map((c) => `${c.id}: ${formatVnd(Math.round(c.price_tr * 1e6))}, ${c.br}PN`), fill(COPY.composer_best, { id: i.best })].join('\n').slice(0, 600);
+  if (compare.length > 600) compare = [...i.top.map((c) => `${c.id}: ${c.price}, ${c.br}PN`), fill(COPY.composer_best, { id: i.best })].join('\n').slice(0, 600);
   const ask = i.ask.length ? ` ${COPY.composer_ask_lead} ${i.ask.join(', ')}.` : '';
   const message = `${fill(COPY.composer_greeting, { name: sanitizeField(i.owner_name) || COPY.composer_greeting_default })} ${fill(i.slot === false ? COPY.composer_intro_noslot : COPY.composer_intro, { id: i.best })}${ask} ${COPY.composer_thanks}`.slice(0, 400);
   return { compare, message };

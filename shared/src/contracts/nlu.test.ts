@@ -15,6 +15,7 @@ test('patch value: a number or a list of names; any other shape is dropped witho
   const parse = (value: unknown) => NluOutputSchema.parse({ intent: 'search', goals: [], patch: [{ key: 'areas', raw: 'x', mode: 'explicit', value }], refs: [], places_raw: [], vague: [] }).patch[0].value;
   expect(parse(10_000_000)).toBe(10_000_000);
   expect(parse(['Thủ Đức', 'Bình Thạnh'])).toEqual(['Thủ Đức', 'Bình Thạnh']);
+  expect(parse('dog')).toBe('dog'); // pet
   for (const bad of ['10tr', null, { a: 1 }, [1, 2], undefined]) expect(parse(bad)).toBeUndefined();
 });
 test('answer: the number of the chosen option; anything else is dropped', () => {
