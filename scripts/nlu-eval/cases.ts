@@ -136,6 +136,16 @@ export const CASES: Case[] = [
   fresh('status', 3, 'vậy là hẹn được rồi đúng không', { intent: ['ask_status'], noGoals: ['search'] }, BOOKING),
 
   // ---- slots: is a day or an hour free for a viewing (not: is my booking done) ----
+  // ---- from the real-model journeys of 24/12: readings that went to the nearest label ----
+  dev('cancel', 1, 'mình bận rồi, hủy lịch đó giúp mình', { intent: ['cancel'], noGoals: ['search', 'book'] }, BOOKED),
+  fresh('cancel', 1, 'thôi không đi xem căn đó nữa đâu, bỏ lịch giùm mình', { intent: ['cancel'], noGoals: ['search', 'book'] }, BOOKED),
+  fresh('cancel', 2, 'cho mình huỷ cái hẹn thứ 7 nha', { intent: ['cancel'], noGoals: ['search', 'book'] }, BOOKING),
+  dev('book', 5, 'qua xem căn đầu tiên thứ 7 này được không', { intent: ['book', 'select'], goals: ['book'], keys: ['viewing_date'], refs: [0], noGoals: ['search'] }, LIST),
+  fresh('book', 5, 'chủ nhật mình ghé coi căn này được hông', { intent: ['book'], goals: ['book'], keys: ['viewing_date'], noGoals: ['search'] }, OPEN),
+  dev('search', 5, 'vậy cho xem lại danh sách cũ', { intent: ['search', 'refine'], noKeys: ['areas', 'budget_max_vnd'] }, LIST),
+  fresh('search', 5, 'cho mình coi lại mấy căn lúc nãy đi', { intent: ['search', 'refine'], noKeys: ['areas', 'viewing_date'] }, LIST),
+  dev('pet', 3, 'có nuôi mèo nữa', { keys: ['pet'], values: { pet: 'cat' } }, OPEN),
+  fresh('pet', 3, 'à nhà mình có thêm con chó nhỏ nha', { keys: ['pet'], values: { pet: 'dog' } }, OPEN),
   dev('slots', 1, 'CN còn lịch k?', { intent: ['ask_slots'], keys: ['viewing_date'], noGoals: ['search'] }, OPEN),
   fresh('slots', 1, 'căn này thứ 3 tuần sau còn trống giờ nào', { intent: ['ask_slots'], keys: ['viewing_date'], noGoals: ['search'] }, OPEN),
   fresh('slots', 2, 'căn đó có xem được buổi tối không', { intent: ['ask_slots'], noGoals: ['search'], noKeys: ['areas'] }, OPEN),

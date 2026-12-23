@@ -80,3 +80,10 @@ test('the open listing and the owners are measured: "this one" with a listing op
   expect(CASES.filter((c) => c.want.noIndex).length).toBeGreaterThanOrEqual(3);
   expect(CASES.some((c) => c.ctx?.owners && c.want.refs?.length && c.want.noGoals?.includes('list'))).toBe(true);
 });
+test('the readings the real model got wrong on 24/12 are measured: cancelling, a viewing asked for as a question, the list again, a statement about the renter', () => {
+  const of = (label: string) => CASES.filter((c) => c.label === label);
+  expect(of('cancel').length).toBeGreaterThanOrEqual(3); for (const c of of('cancel')) expect(c.want.intent).toEqual(['cancel']);
+  expect(of('book').filter((c) => /được (không|hông|ko|k)\b/.test(c.text) && c.want.goals?.includes('book')).length).toBeGreaterThanOrEqual(2);
+  expect(of('search').filter((c) => c.ctx?.list && c.want.intent?.includes('search') && !c.want.intent.includes('new_listings')).length).toBeGreaterThanOrEqual(2);
+  expect(of('pet').filter((c) => c.ctx?.focus && c.want.keys?.includes('pet')).length).toBeGreaterThanOrEqual(2);
+});
