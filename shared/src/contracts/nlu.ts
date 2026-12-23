@@ -23,11 +23,12 @@ export type ComposerCard = {
   id: string; area: string; price_tr: number; br: number; m2: number;
   km?: number; stale: boolean; pet: string; feat: string[];
 };
-export type ComposerInput = { top: ComposerCard[]; best: string; owner_name: string; ask: string[] };
+/** slot: false when no booking is prepared — the message then must NOT contain {{slot}} (default: required). */
+export type ComposerInput = { top: ComposerCard[]; best: string; owner_name: string; ask: string[]; slot?: boolean };
 
 export const ComposerOutputSchema = z.object({
   compare: z.string().max(600),
-  /** must contain the literal placeholder {{slot}} — enforced by the composer validator, not here */
+  /** contains the literal placeholder {{slot}} unless input.slot === false — enforced by the composer validator, not here */
   message: z.string().max(400),
 });
 export type ComposerOutput = z.infer<typeof ComposerOutputSchema>;

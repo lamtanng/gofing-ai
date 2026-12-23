@@ -81,3 +81,9 @@ test('a phone inside a short field (owner name) never reaches the model or the m
 test('sanitizeField removes full and already-masked phones', () => {
   expect(sanitizeField('Anh Tuấn 0901234567')).toBe('Anh Tuấn'); expect(sanitizeField('Chị Lan 090****567')).toBe('Chị Lan');
 });
+test('without a booking (slot: false) the message has no {{slot}} and a model reply with one is rejected', () => {
+  const i = { top: [], best: 'L1', owner_name: 'Chị Lan', ask: ['còn trống không'], slot: false };
+  expect(templateComposer(i).message).not.toContain('{{slot}}');
+  expect(validateComposer({ compare: 'L1', message: 'Chào, hẹn lúc {{slot}}. còn trống không' }, i)).toBe(false);
+  expect(validateComposer({ compare: 'L1', message: 'Chào chị, cho em hỏi còn trống không' }, i)).toBe(true);
+});
