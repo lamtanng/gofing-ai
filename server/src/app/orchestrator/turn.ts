@@ -10,6 +10,7 @@ import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveCon
 import { briefSummary } from '../../core/brief/summary';
 import { detectAmbiguities, REQUIRED_FOR_SEARCH } from '../../core/clarify/detect';
 import { lowerFirst, pickQuestion, relaxQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
+import { firstUnmet, type Action } from '../../core/flow/preconditions';
 import { normalizeArea } from '../../core/geo/area';
 import { estimateRoute } from '../../core/geo/distance';
 import { detectFinancial, fastPath } from '../../core/nlu/fastpath';
@@ -25,7 +26,7 @@ import { renderBlocks, type TurnOutcome } from '../../core/reply/render';
 import { dedupeListings, type DedupeGroup } from '../../core/search/dedupe';
 import { filterListings, isStalePrice, type Candidate, type Relaxation } from '../../core/search/filter';
 import { rankCandidates, type Ranked } from '../../core/search/rank';
-import { availableSlots } from '../../core/search/slots';
+import { availableSlots, isForRent } from '../../core/search/slots';
 import { applyChanges, suggestChanges, type Change } from '../../core/search/suggest';
 import { createCachedLlm } from '../agents/cachedLlm';
 import { runComposer, templateComposer, composerFacts, toComposerCard } from '../agents/composer';
@@ -59,6 +60,10 @@ const DEFAULT_N = 3;
 const GOAL_OF: Partial<Record<NluOutput['intent'], string>> = { compare: 'compare', draft_message: 'draft_message:best', book: 'book:best' };
 /** pending_question.resume_goals entry: the listing question to answer once the user picks a listing. */
 const INFO_GOAL = 'info:';
+/** … or: draft a message to its owner instead of booking it. */
+const DRAFT_GOAL = 'draft';
+/** Two viewings closer than this cannot both be made. */
+const CLASH_MS = 60 * 60e3;
 /** Intents that never answer the pending question, whatever number the model attached. */
 const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info', 'ask_status']);
 /** The question as stored with the session: goals on hold resume once it is answered. */
@@ -75,6 +80,8 @@ type Turn = {
   focus?: string | null; question?: Question | null; /** places the user named that have no data */ noPlace: string[]; /** ids of the known places this message names, in order */ places: string[]; cardCreated: boolean; searched: boolean;
   /** Goals put on hold while the user resolves a conflict; stored with the pending question. */
   resume?: string[];
+  /** what this message says about the viewing: nothing, a day, or an hour (with or without a day) */
+  when?: 'day' | 'hour';
   /** a number was said that is not on the list ("căn thứ 9") */
   offList?: boolean;
   /** the listing the message names by its id */
@@ -196,12 +203,33 @@ export function createOrchestrator(d: OrchestratorDeps) {
   const slotsOf = (id: string, date: string | null): string[] =>
     ((d.tools['slots.available'].run({ ids: [id], date }) as Record<string, string[]>)[id]) ?? [];
 
+  /** The user's coming viewing that the given slot collides with (another listing, less than an hour apart). */
+  const clashOf = (t: Turn, slot: string, id?: string) => upcoming(t).find((b) => b.listing_id !== id && Math.abs(Date.parse(b.slot) - Date.parse(slot)) < CLASH_MS);
+  /** The coming viewing of this listing that the message does not ask to move: no other day or hour is said. */
+  function keptViewing(t: Turn, id: string) {
+    const mine = upcoming(t).filter((b) => b.listing_id === id);
+    if (!t.when) return mine[0];
+    const day = viewingDate(t.brief); const hour = valueOf(t.brief, 'viewing_time');
+    return mine.find((b) => b.slot.startsWith(day ?? '') && (t.when === 'day' || b.slot.slice(11, 16) === hour));
+  }
+  /** Conditions on the listing itself, checked by every path that books or writes. Says what is missing; true = stop here. */
+  function stopped(t: Turn, action: Action, id: string): boolean {
+    const l = d.svc.byId(id); const kept = action === 'book' ? keptViewing(t, id) : undefined;
+    const need = firstUnmet(action, { list: t.session.last_results.length, listing: true, available: !!l && isForRent(l), booked: !!kept });
+    if (need === 'available') t.out.text = fill(COPY.listing_gone, { id });
+    else if (need === 'not_booked') { t.out.text = fill(COPY.already_booked, { id, slot: slotLabel(kept!.slot) }); t.focus = id; }
+    return need !== null;
+  }
+
   /** Slot matching the wanted time: exact HH:mm, inside a range, or the earliest free one. null = wanted time not free. */
-  function chooseSlot(brief: Brief, slots: string[]): string | null {
-    if (!slots.length) return null;
+  function chooseSlot(t: Turn, all: string[]): string | null {
+    if (!all.length) return null;
+    const { brief } = t;
+    const slots = [...all.filter((s) => !clashOf(t, s)), ...all.filter((s) => clashOf(t, s))]; // another viewing at that hour: last choice
     const want = valueOf(brief, 'viewing_time');
     const hhmm = (s: string) => s.slice(11, 16);
-    if (typeof want === 'string') return slots.find((s) => hhmm(s) === want) ?? null;
+    // The hour of an earlier day is a preference on a new day, not a condition.
+    if (typeof want === 'string') return slots.find((s) => hhmm(s) === want) ?? (t.when === 'day' ? slots[0] : null);
     if (Array.isArray(want) && want.length === 2) return slots.find((s) => hhmm(s) >= want[0] && hhmm(s) <= want[1]) ?? null;
     return slots[0];
   }
@@ -252,8 +280,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.focus = listingId;
     const other = commits.bookings(t.viewer.user_id).find((b) => b.listing_id === listingId && b.slot !== slot && new Date(b.slot) > t.now);
     if (other) t.out.notices.push({ level: 'warn', text: fill(COPY.booking_remains, { id: listingId, slot: slotLabel(other.slot) }) });
+    const clash = clashOf(t, slot, listingId);
+    if (clash) t.out.notices.push({ level: 'warn', text: fill(COPY.time_clash, { id: clash.listing_id, slot: slotLabel(clash.slot) }) });
     t.out.text = fill(messageTemplate ? COPY.booking_ready : COPY.booking_ready_only, { id: listingId, slot: slotLabel(slot) });
-    if (typeof valueOf(t.brief, 'viewing_time') !== 'string') assume(t, 'viewing_time', fill(COPY.slot_assumption, { slot: slotLabel(slot) }));
+    if (valueOf(t.brief, 'viewing_time') !== slot.slice(11, 16)) assume(t, 'viewing_time', fill(COPY.slot_assumption, { slot: slotLabel(slot) }));
     return cards;
   }
 
@@ -292,7 +322,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function bookListing(t: Turn, id: string, slot: string | null, others: string[], message?: string | null) {
     const date = slot ? slot.slice(0, 10) : viewingDate(t.brief);
     const l = d.svc.byId(id);
-    if (!l) return;
+    if (!l || (!slot && stopped(t, 'book', id))) return;
     // The user moved on to this listing: a card for another one must not stay confirmable, whether or not this one can be booked.
     const old = d.gate.listPending().find((c) => c.action === 'book_viewing' && c.params.listing_id !== id);
     if (old) {
@@ -301,11 +331,13 @@ export function createOrchestrator(d: OrchestratorDeps) {
     }
     if (!date) { askViewing(t, id, 'viewing_date'); return; }
     const free = slotsOf(id, date);
-    const chosen = slot && free.includes(slot) ? slot : slot ? null : chooseSlot(t.brief, free);
+    const chosen = slot && free.includes(slot) ? slot : slot ? null : chooseSlot(t, free);
     if (!chosen) {
       if (free.length) { askViewing(t, id, 'viewing_time'); return; }
       t.question = noSlotQuestion(t, id, date, others);
       if (!t.question) t.out.text = fill(COPY.booking_no_slots, { id });
+      const kept = upcoming(t).find((b) => b.listing_id === id);
+      if (kept) t.out.notices.push({ level: 'warn', text: fill(COPY.booking_remains, { id, slot: slotLabel(kept.slot) }) });
       t.focus = id;
       return;
     }
@@ -403,12 +435,25 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function draftFlow(t: Turn, id: string | undefined) {
     const l = id ? d.svc.byId(id) : undefined;
     if (!l) { t.out.text = COPY.select_missing; return; }
-    for (const c of d.gate.listPending()) d.gate.cancel(c.id);
+    if (stopped(t, 'draft_message', l.id)) return;
+    t.focus = l.id; t.cardCreated = true;
+    // A message already waits with the booking of this listing: show it again, a second one would be sent twice.
+    const pending = d.gate.listPending();
+    const waiting = pending.find((c) => c.action === 'send_message' && c.linked_to && c.params.listing_id === l.id);
+    if (waiting) {
+      const booking = pending.find((c) => c.id === waiting.linked_to);
+      t.out.cards.push(...(booking ? [booking] : []), waiting);
+      t.out.text = fill(booking ? COPY.draft_with_booking : COPY.draft_ready, { id: l.id });
+      return;
+    }
+    for (const c of pending) if (c.action === 'send_message' && !c.linked_to) d.gate.cancel(c.id); // an older draft on its own; bookings stay
+    const slot = upcoming(t).find((b) => b.listing_id === l.id)?.slot;
     const v = viewOf(t, l);
-    const msg = templateComposer({ top: [toComposerCard(v)], best: l.id, owner_name: v.contact.name, ask: askItems(t, v), slot: false }).message;
-    const card = d.tools['gate.createConfirmation'].run({ action: 'send_message', params: { listing_id: l.id, text_template: scrubPii(msg).text.slice(0, 1000), text: '' } }) as ConfirmationCard;
-    t.out.cards.push(card); t.cardCreated = true; t.focus = l.id;
-    t.out.text = fill(COPY.draft_ready, { id: l.id });
+    const msg = templateComposer({ top: [toComposerCard(v)], best: l.id, owner_name: v.contact.name, ask: askItems(t, v), ...(!slot && { slot: false }) }).message;
+    const card = d.tools['gate.createConfirmation'].run({ action: 'send_message', params: { listing_id: l.id, text_template: scrubPii(msg).text.slice(0, 1000), text: '', ...(slot && { slot }) } }) as ConfirmationCard;
+    t.out.cards.push(card);
+    const again = commits.messages(t.viewer.user_id).some((m) => m.listing_id === l.id);
+    t.out.text = [again ? fill(COPY.draft_again, { id: l.id }) : '', fill(COPY.draft_ready, { id: l.id })].filter(Boolean).join(' ');
   }
 
   /** Compare listings already shown (the referenced ones, or all last results) with the composer. */
@@ -543,9 +588,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
               : about ? view(about) : /\btot nhat\b/.test(fold(t.text)) || pool.length === 1 ? pool[0] : undefined;
             if (!st.best) return { output: null, replan: { trigger: 'no_target' } };
             t.focus = st.best.id;
+            if (stopped(t, 'book', st.best.id)) return { output: null, replan: { trigger: 'not_bookable' } };
             if (!date) return { output: null, replan: { trigger: 'missing_date' } };
             const free = slotsOf(st.best.id, date);
-            const slot = chooseSlot(t.brief, free);
+            const slot = chooseSlot(t, free);
             if (!free.length) {
               const q = noSlotQuestion(t, st.best.id, date, pool.map((v) => v.id));
               return { output: null, replan: { trigger: 'best_no_slot_on_date', ...(q && { question: q }) } };
@@ -613,16 +659,20 @@ export function createOrchestrator(d: OrchestratorDeps) {
       return 'search';
     }
     if (q.kind === 'vague_intent' && t.session.last_results.length) {
-      const target = t.session.focus_listing_id ?? t.session.last_results[0];
       if (value === 'compare') return 'compare';
-      if (value === 'draft_message') { draftFlow(t, target); return 'none'; }
-      if (value === 'book') { bookListing(t, target, null, t.session.last_results); return 'book'; }
+      if (value === 'draft_message' || value === 'book') {
+        const target = focusOf(t) ?? (t.session.last_results.length === 1 ? t.session.last_results[0] : undefined);
+        if (!target) { askWhich(t); if (value === 'draft_message') t.resume = [DRAFT_GOAL]; }
+        else if (value === 'draft_message') draftFlow(t, target);
+        else bookListing(t, target, null, t.session.last_results);
+        return 'none';
+      }
       return 'search';
     }
     if (q.kind === 'unclear_reference') {
       if (!t.session.last_results.includes(value)) return 'search';
-      const info = (q as Pending).resume_goals?.find((g) => g.startsWith(INFO_GOAL));
-      if (info) infoFlow(t, value, info.slice(INFO_GOAL.length)); else selectFlow(t, value);
+      const held = (q as Pending).resume_goals; const info = held?.find((g) => g.startsWith(INFO_GOAL));
+      if (info) infoFlow(t, value, info.slice(INFO_GOAL.length)); else if (held?.includes(DRAFT_GOAL)) draftFlow(t, value); else selectFlow(t, value);
       return 'none';
     }
     if (!key) return 'search';
@@ -695,7 +745,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const several = pointedAt(t, nlu.refs.map((r) => r.index ?? -1));
     const compared = one && nlu.refs.length < 2 ? [one] : several;
 
+    // Measuring or comparing "these listings" with none on screen: say so; a list made up for it would be arbitrary.
+    const needsList = intent === 'compare' && !g.has('search') && !results.length && changed.every((k) => k === 'landmark');
     if (intent === 'ask_status') statusFlow(t);
+    else if (needsList && firstUnmet(g.has('distance') ? 'distance' : 'compare', { list: 0 })) needList(t, missingForSearch);
     else if (intent === 'new_listings') newListingsFlow(t); // before any search goal the model may have added
     else if (aboutPlace) {
       // Every place with data gets its distances; one without is said to be missing (added below), and is the whole answer
@@ -716,14 +769,18 @@ export function createOrchestrator(d: OrchestratorDeps) {
     else if (intent === 'smalltalk') t.out.text = COPY.smalltalk;
     else if (intent === 'edit_brief' && !acts) t.out.text = briefText(t);
     else if (acts) {
-      if (!results.length && !t.named) needList(t, missingForSearch);
-      else if (g.has('compare')) {
-        if (results.length >= 2) await compareFlow(t, nlu.refs.map((r) => r.index ?? -1)); else t.out.text = fill(COPY.need_two, { n: results.length });
-      } else if (g.has('draft_message') && !t.unresolvedRefs.length) draftFlow(t, target ?? results[0]);
-      else if (intent === 'ask_listing_info') {
-        if (target) infoFlow(t, target, t.text); else { askWhich(t); t.resume = [INFO_GOAL + t.text]; }
-      } else if (target ?? best) selectFlow(t, target ?? best);
-      else askWhich(t);
+      const action: Action = g.has('compare') ? 'compare' : g.has('draft_message') ? 'draft_message' : intent === 'ask_listing_info' ? 'ask_listing_info' : 'book';
+      const which = target ?? (action === 'ask_listing_info' ? undefined : best);
+      const need = firstUnmet(action, { list: results.length, listing: !!which });
+      if (need === 'list') needList(t, missingForSearch);
+      else if (need === 'two_listings') t.out.text = fill(COPY.need_two, { n: results.length });
+      else if (need === 'listing') {
+        askWhich(t); // the answer goes on with what was asked, not always with a booking
+        if (action === 'ask_listing_info') t.resume = [INFO_GOAL + t.text]; else if (action === 'draft_message') t.resume = [DRAFT_GOAL];
+      } else if (action === 'compare') await compareFlow(t, nlu.refs.map((r) => r.index ?? -1));
+      else if (action === 'draft_message') draftFlow(t, which);
+      else if (action === 'ask_listing_info') infoFlow(t, which!, t.text);
+      else selectFlow(t, which);
     } else if (!t.noPlace.length) { t.out.text = COPY.unknown_intent; t.intentUnknown = true; }
   }
 
@@ -843,6 +900,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const saved = (key: BriefKey) => ['confirmed', 'stale'].includes(t.brief[key]?.status ?? '');
       const before = t.brief;
       const asked = undo ? [] : askedKeys(t, pending);
+      const says = (key: BriefKey) => norm.items.some((i) => i.key === key);
+      t.when = says('viewing_time') ? 'hour' : says('viewing_date') ? 'day' : undefined;
       const weighing = undecidedAmounts(text);
       /** The two amounts being weighed, leaving out the one already saved. */
       const weighed = (key: BriefKey) => {

@@ -253,7 +253,7 @@ test('vague intent options do what they say (compare / draft message)', async ()
   expect(r1.blocks.some((b) => b.type === 'comparison')).toBe(true);
   const q2 = questionOf((await o.handleTurn({ text: 'ok' })).blocks);
   const r2 = await o.handleTurn({ quick_reply: { question_id: q2.id, value: 'draft_message' } });
-  expect(cardsOf(r2.blocks).map((c: any) => c.action)).toEqual(['send_message']);
+  expect(cardsOf(r2.blocks).map((c: any) => c.action)).toEqual(['book_viewing', 'send_message']); // the message already waits with its booking
 });
 
 test('household answer to the bedrooms question is inferred and explained; "khoảng" budget is explained; one result sentence', async () => {
@@ -372,7 +372,7 @@ test('edit_brief that changes nothing shows the criteria in use', async () => {
 test('the label drives the action when the model forgets goals', async () => {
   await o.handleTurn({ text: SEARCH });
   expect((await withNlu({ intent: 'compare' }).handleTurn({ text: FREE })).blocks.some((b) => b.type === 'comparison')).toBe(true);
-  expect(cardsOf((await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn 1', index: 0 }] }).handleTurn({ text: FREE })).blocks).map((c: any) => c.action)).toEqual(['send_message']);
+  expect(cardsOf((await withNlu({ intent: 'draft_message', refs: [{ raw: 'câu tự do', index: 0 }] }).handleTurn({ text: FREE })).blocks).map((c: any) => c.action)).toEqual(['send_message']);
 });
 test('after "which listing?", picking one answers the original question instead of booking it', async () => {
   await o.handleTurn({ text: SEARCH });
@@ -929,4 +929,71 @@ test('nothing is offered after the message that goes with a booking, or when a v
   gate.execute(msg.id, msg.token); expect(questionOf(o.confirmed(gate.get(msg.id)!))).toBeUndefined();
   await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn này' }] }).handleTurn({ text: 'nhắn chủ căn này thêm giúp mình' });
   const again = pendingMessage(); gate.execute(again.id, again.token); expect(questionOf(o.confirmed(gate.get(again.id)!))).toBeUndefined();
+});
+
+// ---- what depends on what: every action checks its conditions, whatever the model says ----
+const LISTED = 'tìm căn 2 phòng ngủ ở Phú Nhuận tối đa 12 triệu nuôi mèo'; // L002 (19/12 10h 16h, 22/12 19h), L006
+const act = (intent: NluOutput['intent'], more: Partial<NluOutput> = {}) => withNlu({ intent, ...more }).handleTurn({ text: 'làm giúp mình với nha' });
+const bookFirst = async (confirm: boolean) => {
+  await o.handleTurn({ text: LISTED }); const q = questionOf((await o.handleTurn({ text: 'căn thứ 1' })).blocks);
+  await o.handleTurn({ quick_reply: { question_id: q.id, value: '2026-12-19T10:00:00+07:00' } });
+  const [b, m] = [pendingBooking(), pendingMessage()]; if (confirm) expect(gate.execute(b.id, b.token).ok).toBe(true);
+  return { b, m };
+};
+const rent = (id: string) => importDataset(svc, { listings: [{ ...data.listings.find((l: any) => l.id === id), status: 'rented' }] }, 'append', { onReplace() {} });
+test('a message to an owner needs to know which listing; the answer continues with the message, not a booking', async () => {
+  await o.handleTurn({ text: LISTED });
+  const r = await act('draft_message', { goals: ['draft_message:best'] }); const q = questionOf(r.blocks);
+  expect(q.id).toMatch(/^unclear_reference/); expect(cardsOf(r.blocks)).toEqual([]);
+  const next = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'L006' } });
+  expect(cardsOf(next.blocks).map((c: any) => [c.action, c.params.listing_id])).toEqual([['send_message', 'L006']]);
+});
+test('asking for the message while its booking waits keeps both cards: the booking comes first', async () => {
+  const { b, m } = await bookFirst(false);
+  const r = await act('draft_message'); expect(cardsOf(r.blocks).map((c: any) => c.id)).toEqual([b.id, m.id]); expect(textOf(r.blocks)).toMatch(/xác nhận lịch trước/);
+  expect(gate.execute(b.id, b.token).ok).toBe(true); expect(gate.execute(m.id, m.token).ok).toBe(true);
+});
+test('a message about a booked listing carries the time of the viewing; a second one says a first was sent', async () => {
+  const { m } = await bookFirst(true);
+  expect(cardsOf((await act('draft_message')).blocks).map((c: any) => c.id)).toEqual([m.id]); // still waiting: the same card
+  gate.execute(m.id, m.token); const r = await act('draft_message');
+  expect(cardsOf(r.blocks)[0].params.text).toContain('T7 19/12 10:00'); expect(textOf(r.blocks)).toMatch(/đã gửi tin/);
+});
+test('a message to another owner leaves the waiting booking alone', async () => {
+  const { b } = await bookFirst(false);
+  await act('draft_message', { refs: [{ raw: 'nha', index: 1 }] }); expect(pendingBooking()?.id).toBe(b.id);
+});
+test('choosing or booking a listing that already has a viewing says so; only a different time makes a new card', async () => {
+  await bookFirst(true);
+  for (const intent of ['select', 'book'] as const) {
+    const r = await act(intent, { goals: intent === 'book' ? ['book:ref'] : [] });
+    expect(textOf(r.blocks)).toMatch(/đã có lịch xem căn L002 lúc T7 19\/12 10:00/); expect(cardsOf(r.blocks)).toEqual([]); expect(textOf(r.blocks)).not.toMatch(/không có lịch trống/);
+  }
+  const same = await act('book', { patch: [{ key: 'viewing_date', raw: 'thứ 7', mode: 'explicit' }] }); expect(cardsOf(same.blocks)).toEqual([]);
+  const other = await withNlu({ intent: 'book', patch: [{ key: 'viewing_date', raw: 'thứ 3', mode: 'explicit' }] }).handleTurn({ text: 'cho mình qua thứ 3 nha' });
+  expect(bookCardOf(other.blocks).params.slot).toBe('2026-12-22T19:00:00+07:00'); expect(JSON.stringify(other.blocks)).toMatch(/đã xác nhận vẫn còn/);
+});
+test('a listing that is no longer for rent cannot be booked or written about', async () => {
+  await o.handleTurn({ text: LISTED }); rent('L002');
+  for (const intent of ['select', 'book', 'draft_message'] as const) {
+    const r = await act(intent, { refs: [{ raw: 'nha', index: 0 }] }); expect(textOf(r.blocks)).toMatch(/L002 không còn cho thuê/); expect(cardsOf(r.blocks)).toEqual([]);
+  }
+});
+test('distance and comparison need a list; with none, nothing arbitrary is listed', async () => {
+  for (const goals of [['distance:landmark'], ['compare']]) {
+    briefRepo.save('R1', {}); o.newSession();
+    const r = await withNlu({ intent: 'compare', goals, places_raw: ['sân bay'] }).handleTurn({ text: 'tới sân bay xa không' });
+    expect(textOf(r.blocks)).toMatch(/cần có danh sách căn/); expect(listingsOf(r.blocks)).toEqual([]);
+  }
+});
+test('two viewings at the same hour: the time offered avoids it, and a clash the user asks for is pointed out', async () => {
+  await bookFirst(true); // L002, Saturday 10:00
+  await o.handleTurn({ text: 'tìm căn 2 phòng ngủ ở Bình Thạnh tối đa 12 triệu nuôi mèo' });
+  const clash = await o.handleTurn({ text: 'đặt lịch căn L013 10h thứ 7 này' }); // L013: only 10:00 that day
+  expect(bookCardOf(clash.blocks).params.listing_id).toBe('L013'); expect(JSON.stringify(clash.blocks)).toMatch(/trùng hoặc sát lịch xem căn L002/);
+});
+test('another day without a free slot: the confirmed viewing is said to remain', async () => {
+  await bookFirst(true);
+  const r = await withNlu({ intent: 'book', patch: [{ key: 'viewing_date', raw: 'chủ nhật', mode: 'explicit' }] }).handleTurn({ text: 'cho mình qua chủ nhật nha' });
+  expect(questionOf(r.blocks).id).toBe('best_no_slot:L002'); expect(JSON.stringify(r.blocks)).toMatch(/T7 19\/12 10:00 đã xác nhận vẫn còn/);
 });
