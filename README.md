@@ -146,7 +146,7 @@ npx tsx scripts/gen-dataset.ts --count 20000 --out var/big.json   # sinh bộ kh
 
 ```bash
 export LLM_BASE_URL=http://localhost:20128/v1 LLM_MODEL=<model> LLM_API_KEY=<key>
-node --import tsx scripts/nlu-eval/run.ts    # 81 câu có đáp án: model gắn nhãn đúng bao nhiêu, theo từng nhãn
+node --import tsx scripts/nlu-eval/run.ts    # 85 câu có đáp án: model gắn nhãn đúng bao nhiêu, theo từng nhãn
 node --import tsx scripts/journeys/run.ts    # 50 hành trình nhiều lượt: chấm cả app, transcript có JSON model trả
 MOCK=1 node --import tsx scripts/nlu-eval/run.ts   # không cần key: đo riêng bộ luật
 ```

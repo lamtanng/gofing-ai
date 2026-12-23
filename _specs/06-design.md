@@ -97,7 +97,7 @@ sequenceDiagram
 | Tầng | Chứa gì | Tồn tại | Lưu ở | Ai ghi | Ai đọc |
 |---|---|---|---|---|---|
 | Lượt | Input đã che, kết quả tool, plan đang chạy | 1 request | RAM | Orchestrator | Orchestrator |
-| Phiên | Toàn bộ tin nhắn của phiên (đã che PII, để UI hiển thị); `last_results` (danh sách id đã hiện, có thứ tự), `focus_listing_id`, `pending_question`. **Chỉ 2 tin gần nhất được gửi cho nlu**, kèm `state` do code dựng: số căn đang hiện, vị trí căn đang xem, giờ của thẻ đặt lịch đang chờ (bổ sung 23/12/2026; không chứa nội dung tin đăng) | Tới khi bấm Phiên mới/Reset | SQLite `sessions`, `messages` | Orchestrator | Fast-path, nlu (chỉ 2 tin gần nhất) |
+| Phiên | Toàn bộ tin nhắn của phiên (đã che PII, để UI hiển thị); `last_results` (danh sách id đã hiện, có thứ tự), `focus_listing_id`, `pending_question`. **Chỉ 2 tin gần nhất được gửi cho nlu**, kèm `state` do code dựng: số căn đang hiện, vị trí căn đang xem, giờ của thẻ đặt lịch đang chờ, giờ của lịch đã xác nhận (bổ sung 23/12/2026; không chứa nội dung tin đăng) | Tới khi bấm Phiên mới/Reset | SQLite `sessions`, `messages` | Orchestrator | Fast-path, nlu (chỉ 2 tin gần nhất) |
 | Hồ sơ user | Search Brief, `seen_ids`, `last_search_at`, shortlist | Bền qua phiên; xoá khi user xoá hoặc Reset | SQLite `brief_criteria`, `user_state` | Brief state machine (chỉ code) | Orchestrator, nlu (dạng tóm tắt), UI |
 | Audit | Hành động cam kết, xác nhận, từ chối | Append-only, xoá khi Reset | SQLite `audit_log` | `actionGate` | UI nhật ký |
 | Đo đạc | Các lần gọi model, plan, subtask | Tới khi Reset | SQLite `llm_calls`, `plans`, `subtasks` | `llm.call`, executor | UI, export |
@@ -458,7 +458,7 @@ Tổng: tối đa 2 lần gọi model (S1, S8) và thêm tối đa 1 lần retry
 |---|---|
 | Chat | `POST /api/chat`, `GET /api/session` |
 | Brief | `GET/PATCH/DELETE /api/brief[/:key]`, `DELETE /api/brief` |
-| Xác nhận | `POST /api/confirmations/:id/edit`, `POST /api/confirmations/:id/execute` |
+| Xác nhận | `POST /api/confirmations/:id/edit`, `POST /api/confirmations/:id/execute` (trả thêm `blocks`: dòng báo việc vừa làm, đã lưu vào phiên) |
 | Plan và log | `GET /api/plans/:id`, `GET /api/log`, `GET /api/log/export`, `GET /api/audit` |
 | Cài đặt | `POST /api/settings/llm`, `POST /api/settings/llm/test`, `DELETE /api/settings/llm`, `GET /api/settings/llm` (dạng che) |
 | Admin | `POST /api/admin/import?mode=append\|replace`, `POST /api/admin/new-session`, `POST /api/admin/reset`, `POST /api/admin/role {role, owner_id?}`, `POST /api/admin/clock {iso}`, `POST /api/admin/task {task_id}` |
@@ -514,7 +514,7 @@ Tổng: tối đa 2 lần gọi model (S1, S8) và thêm tối đa 1 lần retry
 ```ts
 NluOutput = {
   intent: 'search'|'refine'|'compare'|'select'|'book'|'draft_message'|'new_listings'
-        | 'ask_listing_info'|'edit_brief'|'smalltalk'|'unknown',
+        | 'ask_listing_info'|'ask_status'|'edit_brief'|'smalltalk'|'unknown',   // ask_status: "xong chưa?", code trả lời (bổ sung 23/12/2026)
   goals: string[],            // 'type[:arg]': search | rank:N | distance:landmark | book:best|ref|ref:N|id:Lxxx | draft_message:<target> (code đối chiếu target với câu gốc)
   patch: { key: BriefKey, raw: string, value?: number | string[], mode: 'explicit'|'inferred' }[],  // cụm gốc; value: xem ghi chú dưới
   refs:  { raw: string, index?: number }[],

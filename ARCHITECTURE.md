@@ -286,7 +286,7 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 
 ### 6.2 Chọn câu hỏi (`pickQuestion`)
 
-**Mọi nhãn `intent` đều có câu trả lời.** Người dùng có thể gõ vô số câu nhưng model chỉ gom về 11 nhãn; `runGoals` xử lý đủ 11 nhãn, và `turn.test.ts` chạy từng nhãn trong `INTENTS` khi chưa có và khi đã có danh sách căn.
+**Mọi nhãn `intent` đều có câu trả lời.** Người dùng có thể gõ vô số câu nhưng model chỉ gom về 12 nhãn; `runGoals` xử lý đủ 12 nhãn (nhãn `ask_status`, "xong chưa?", do code trả lời từ lịch đã xác nhận và các thẻ còn chờ), và `turn.test.ts` chạy từng nhãn trong `INTENTS` khi chưa có và khi đã có danh sách căn.
 
 | Nhãn | Trả lời |
 |---|---|
@@ -543,13 +543,13 @@ Chỉ là **ước lượng** bằng chính hàm `estimateTokens` của dự án
 
 | Lần gọi | System | User (`<data>`) | Input ước lượng | Trần output (`max_tokens`) | Budget của nút |
 |---|---|---|---|---|---|
-| nlu (S1) | ~404 | ~78 | ~482 | 200 | 700 / 200 |
+| nlu (S1) | ~407 | ~78 | ~485 | 200 | 700 / 200 |
 | composer (S8) | ~185 | ~163 (3 thẻ rút gọn + facts) | ~348 | 450 | 900 / 450 |
-| **Tổng** | | | **~830** | **≤ 650** | 1920 / 780 (có dự phòng) |
+| **Tổng** | | | **~833** | **≤ 650** | 1920 / 780 (có dự phòng) |
 
-Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 830 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
+Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 833 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
 
-Lượt đầu chưa có gì trên màn hình nên không gửi `state`. Từ lượt sau, khi đã có danh sách căn hoặc thẻ đặt lịch đang chờ, mỗi lần gọi nlu thêm khoảng 117 token ước lượng: luật `NLU_STATE_RULE` (~101) và trường `state` (~16).
+Lượt đầu chưa có gì trên màn hình nên không gửi `state`. Từ lượt sau, khi đã có danh sách căn, thẻ đặt lịch đang chờ hoặc lịch đã xác nhận, mỗi lần gọi nlu thêm khoảng 160 token ước lượng: luật `NLU_STATE_RULE` (~137) và trường `state` (~16–23).
 
 ---
 
@@ -591,7 +591,8 @@ sequenceDiagram
   G->>G: not_found → cancelled → used → invalid_token → expired → hash_mismatch → dependency_pending
   G->>DB: transaction: chạy executor với params đọc từ DB, đánh dấu used_at
   G->>DB: audit_log (executed / rejected + reason)
-  G-->>U: {ok:true, result} hoặc {ok:false, reason}
+  G-->>U: {ok:true, result, blocks} hoặc {ok:false, reason}
+  Note over G,U: blocks = một dòng "Đã đặt lịch xem…" / "Đã gửi tin nhắn…", đã lưu vào transcript của phiên
 ```
 
 - Token ngẫu nhiên, gắn với `params_hash`, **dùng một lần**, TTL 10 phút (`CONFIRMATION_TTL_MS`, theo giờ thực).
@@ -685,9 +686,9 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **72 file, 883 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **72 file, 902 test pass**, `npm run typecheck` sạch.
 
-Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (81 câu có đáp án, gửi kèm `state` như app, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"; nhãn `shortcut` là 8 câu ngắn mà bước đường tắt đang đọc, để biết model đọc chúng tốt tới đâu). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật.
+Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (85 câu có đáp án, gửi kèm `state` như app, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"; nhãn `shortcut` là 8 câu ngắn mà bước đường tắt đang đọc, để biết model đọc chúng tốt tới đâu). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
@@ -1296,20 +1297,20 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | run_id | model | provider_host | task_id | duration_ms | Thời điểm (clock) |
 |---|---|---|---|---|---|
-| `2026-12-23-89…` | loopback-estimate (giả) | loopback.invalid | T1 | 71 | 2026-12-17T10:00+07:00 |
+| `2026-12-23-f0…` | loopback-estimate (giả) | loopback.invalid | T1 | 46 | 2026-12-17T10:00+07:00 |
 
 **Từng lần gọi (`tasks[].calls[]`)**
 
 | call_id | turn | agent | subtask_id | purpose | input_tokens | cached_input_tokens | output_tokens | usage_source | retry_of | latency_ms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `c-cbb6477c…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 482 | 0 | 128 | estimated | — | 29 |
-| `c-dc7e6213…` | 1 | composer | S8 | compose | 348 | 0 | 116 | estimated | — | 5 |
+| `c-efc94afa…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 485 | 0 | 128 | estimated | — | 18 |
+| `c-3d9aec08…` | 1 | composer | S8 | compose | 348 | 0 | 116 | estimated | — | 2 |
 
 **Subtask so với ngân sách (`tasks[].subtasks[]`)**
 
 | id | agent | status | tokens_used | token_budget |
 |---|---|---|---|---|
-| S1 | model:nlu | done | 610 | 900 |
+| S1 | model:nlu | done | 613 | 900 |
 | S2 | code:brief | done | 0 | 0 |
 | S3 | code:search | done | 0 | 0 |
 | S4 | code:rank | done | 0 | 0 |
@@ -1324,4 +1325,4 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | calls | input_tokens | output_tokens | total_tokens | cache_hits | So với total_budget (1920 + 780) |
 |---|---|---|---|---|---|
-| 2 | 830 | 244 | 1074 | 0 | 43% input, 31% output |
+| 2 | 833 | 244 | 1077 | 0 | 43% input, 31% output |
