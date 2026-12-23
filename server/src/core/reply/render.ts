@@ -1,9 +1,9 @@
-import type { AssistantBlock, ConfirmationCard, ListingView } from '@gofind/shared/contracts';
+import type { AssistantBlock, AssumptionItem, ConfirmationCard, ListingView } from '@gofind/shared/contracts';
 
 export type RenderQuestion = { id: string; kind: string; key?: string; text: string; options: { label: string; value: string }[] };
 export type TurnOutcome = {
   text?: string;
-  assumptions: { key: string; text: string }[];
+  assumptions: AssumptionItem[];
   listings?: ListingView[];
   comparison?: { text: string; table: { id: string; km?: number; price_vnd: number }[] };
   notices: { level: 'info' | 'warn'; text: string }[];

@@ -36,7 +36,7 @@ const dayLabel = (date: string) => slotLabel(`${date}T12:00:00+07:00`).replace(/
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 /** User phrases are quoted in a question: cut, and never let them add a second "?". */
 const quote = (raw = '') => raw.replace(/[?？]/g, '').trim().slice(0, 40);
-const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+export const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 function valueText(key: string, v: unknown, data: OptionSource): string {
   if (MONEY_KEYS.has(key)) return formatVnd(Number(v));
