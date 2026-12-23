@@ -47,8 +47,8 @@ test('a value the user states in their own words is explicit, even when the mode
   expect(item(rec('giá 13 triệu cũng được', inferred('budget_max_vnd', '13 triệu')), 'budget_max_vnd')?.mode).toBe('explicit');
   expect(item(rec('hay ở Gò Vấp', inferred('areas', 'Gò Vấp')), 'areas')?.mode).toBe('explicit');
   expect(item(rec('3 phòng ngủ cũng ổn', inferred('bedrooms', '3 phòng ngủ')), 'bedrooms')?.mode).toBe('explicit');
-  // not the user's words, or only a conclusion from them
-  expect(item(rec('đắt quá', inferred('budget_max_vnd', '10 triệu')), 'budget_max_vnd')?.mode).toBe('inferred');
+  // a number the message does not say is no criterion at all; a conclusion from the user's words stays one
+  expect(item(rec('đắt quá', inferred('budget_max_vnd', '10 triệu')), 'budget_max_vnd')).toBeUndefined();
   expect(item(rec('nhà có 2 người lớn và 1 bé', inferred('bedrooms', '2 người lớn và 1 bé')), 'bedrooms')?.mode).toBe('inferred');
 });
 test('a shortlist size is kept only when the message states it', () => {
@@ -186,4 +186,29 @@ test('a question about every listing shown becomes the goal "list", unless the m
 });
 test('a listing described by its price or features keeps no position and is not taken for the one in view', () => {
   expect(own('căn 7.5 tr có cho nuôi pet k', [{ raw: 'căn 7.5 tr', by: 'other', index: 0 }]).refs).toEqual([{ raw: 'căn 7.5 tr', by: 'other' }]);
+});
+
+// ---- a criterion is words of this message ----
+test('a criterion the model copied from the brief or an earlier message is dropped: its words are not in this message', () => {
+  const copied = [
+    { key: 'areas' as const, raw: 'Quận 3', value: ['Quận 3'], mode: 'explicit' as const },
+    { key: 'budget_max_vnd' as const, raw: '12tr', plain: '12 triệu', mode: 'explicit' as const },
+    { key: 'bedrooms' as const, raw: '2 phòng ngủ', mode: 'inferred' as const },
+  ];
+  expect(rec('tìm lại lần nữa', { intent: 'search', goals: ['search'], patch: copied }).nlu.patch).toEqual([]);
+  // a placeholder for something the message does not say is no criterion either
+  const r = rec('đặt lịch xem căn A1 thứ 7 giúp mình', { intent: 'book', patch: [date('thứ 7'), { key: 'viewing_time', raw: '(không nêu)', mode: 'inferred' }] });
+  expect(r.nlu.patch.map((p) => p.key)).toEqual(['viewing_date']);
+});
+test('a criterion whose words are in the message stays, in any order and whatever the accents; so does one without words', () => {
+  const said = { key: 'bedrooms' as const, raw: '2 phòng ngủ', mode: 'explicit' as const };
+  expect(rec('tim can 2 phong ngu', { patch: [said] }).nlu.patch).toEqual([said]);
+  const family = { key: 'bedrooms' as const, raw: '2 vợ chồng 1 bé', mode: 'inferred' as const };
+  expect(rec('nhà mình có 2 vợ chồng với 1 bé 3 tuổi', { patch: [family] }).nlu.patch).toEqual([family]);
+  const bare = { key: 'pet' as const, raw: '', value: 'cat', mode: 'explicit' as const };
+  expect(rec('có nuôi mèo', { patch: [bare] }).nlu.patch).toEqual([bare]);
+});
+test('a criterion the model reworded is read from the message by code when code can read it', () => {
+  const r = rec('tìm nhà q3 nha', { intent: 'search', patch: [{ key: 'areas', raw: 'Quận Ba', value: ['Quận 3'], mode: 'explicit' }] });
+  expect(r.nlu.patch).toEqual([{ key: 'areas', raw: 'Quận 3', mode: 'explicit' }]);
 });

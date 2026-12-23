@@ -107,7 +107,12 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   }
 
   // The viewing day: said outright in a message about viewing, it is explicit whatever the model made of it.
-  let patch = nlu.patch;
+  // A criterion is words of this message. One whose words are not here was copied from the brief or an earlier message,
+  // or stands for something left unsaid: it is dropped, and what code itself reads for that key takes its place.
+  const inMessage = (raw: string) => { const r = fold(raw).trim(); const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length ? f.includes(r) || ws.every((w) => said.has(w)) : !r; };
+  const kept = nlu.patch.filter((p) => inMessage(p.raw));
+  const stray = new Set(nlu.patch.filter((p) => !inMessage(p.raw)).map((p) => p.key));
+  let patch = [...kept, ...code.patch.filter((c) => stray.has(c.key) && !kept.some((p) => p.key === c.key))];
   let vague = nlu.vague;
   const own = patch.find((p) => p.key === 'viewing_date');
   const read = code.patch.find((p) => p.key === 'viewing_date');
