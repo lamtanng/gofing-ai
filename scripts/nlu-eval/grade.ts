@@ -23,8 +23,8 @@ export type Want = {
   /** values after code normalized the reading; [min, max] for an amount said loosely */
   values?: Partial<Record<BriefKey, number | string | string[] | [number, number]>>;
 };
-/** What the app knows when the sentence arrives. list: listings on screen; focus: position (from 1) of the open one; booking: a booking card is open. */
-export type Ctx = { list?: number; focus?: number; booking?: boolean; brief?: string; recent?: string[] };
+/** What the app knows when the sentence arrives. list: listings on screen; focus: position (from 1) of the open one; booking: a booking card is open; booked: a viewing is already confirmed. */
+export type Ctx = { list?: number; focus?: number; booking?: boolean; booked?: boolean; brief?: string; recent?: string[] };
 /** set: "dev" sentences were seen while fixing the app, "new" ones were not; only "new" says how it does on fresh input. */
 export type Case = { id: string; label: string; set: 'dev' | 'new'; text: string; ctx?: Ctx; want: Want };
 

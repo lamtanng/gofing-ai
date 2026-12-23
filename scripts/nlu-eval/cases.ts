@@ -13,6 +13,8 @@ const LIST: Ctx = { list: 3, brief: 'areas=Phú Nhuận(c); budget_max=13tr(c); 
 const OPEN: Ctx = { ...LIST, focus: 2, recent: ['căn thứ 2 đi'] };
 /** …and a booking card for Saturday is waiting. */
 const BOOKING: Ctx = { ...LIST, focus: 2, booking: true, brief: `${LIST.brief}; date=2026-12-19(c)`, recent: ['đặt lịch căn 2 thứ 7 nha'] };
+/** …and the viewing of the second one is confirmed. */
+const BOOKED: Ctx = { ...LIST, focus: 2, booked: true, recent: ['đặt lịch căn 2 thứ 7 nha'] };
 /** …and a place to measure from is already known. */
 const PLACED: Ctx = { ...LIST, brief: `${LIST.brief}; landmark=P01(c)` };
 
@@ -113,6 +115,12 @@ export const CASES: Case[] = [
   dev('pet', 2, 'nhà có nuôi chó, tìm căn Gò Vấp', { keys: ['pet', 'areas'], values: { pet: 'dog', areas: ['Gò Vấp'] } }),
   fresh('pet', 1, 'mình có 2 bé cún, cần chỗ cho nuôi', { keys: ['pet'], values: { pet: 'dog' } }),
   fresh('pet', 2, 'nhà không nuôi thú cưng gì hết', { keys: ['pet'], values: { pet: 'none' } }),
+
+  // ---- status: is what I asked for done ----
+  dev('status', 1, 'xong chưa á', { intent: ['ask_status'], noGoals: ['search', 'book'], noKeys: ['viewing_date'] }, BOOKED),
+  fresh('status', 1, 'lịch xem của mình đặt được chưa', { intent: ['ask_status'], noGoals: ['search', 'book'] }, BOOKED),
+  fresh('status', 2, 'tin nhắn gửi cho chủ nhà chưa vậy', { intent: ['ask_status'], noGoals: ['search', 'draft_message'] }, BOOKED),
+  fresh('status', 3, 'vậy là hẹn được rồi đúng không', { intent: ['ask_status'], noGoals: ['search'] }, BOOKING),
 
   // ---- shortcut: what the shortcut step reads today, given to the model instead ----
   dev('shortcut', 1, 'căn thứ 2 đi', { intent: ['select'], refs: [1], noGoals: ['search', 'book'] }, LIST),
