@@ -85,7 +85,8 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   const named = (text.match(/[\p{L}\p{N}_-]+/gu) ?? []).map((w) => ids.get(w.toLowerCase())).find((id) => id !== undefined)
     ?? (code.refs.length ? undefined : ownerNamed(f, ctx.owners ?? []));
   // The model's own reference counts only when it is words of the message that are not the viewing day or time.
-  const when = nlu.patch.filter((p) => p.key.startsWith('viewing_')).map((p) => fold(p.raw)).filter(Boolean);
+  // The day may be one only code read ("xem nhà thứ 7": the model saw a seventh listing).
+  const when = [...nlu.patch, ...code.patch].filter((p) => p.key.startsWith('viewing_')).map((p) => fold(p.raw)).filter(Boolean);
   // "học Bách Khoa … gần trường" → the model says "trường Bách Khoa": its words are all in the message, in another order.
   const said = new Set(f.split(/[^a-z0-9]+/).filter(Boolean));
   // The model quotes the message with a typo put right ("căn 1" for "căng 1"): a word one letter off from a word of the

@@ -991,8 +991,20 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const read = nlu && normalizePatch(nlu, now, d.svc.places());
     // A question about one listing ("căn 3 nuôi chó được không") is not a new wish: it changes no saved criterion.
     const norm = read && nlu?.intent === 'ask_listing_info' ? { ...read, items: read.items.filter((i) => i.key.startsWith('viewing_')), vague: [], exclude: [] } : read;
+    // The app asked when to view and offered free slots; the message is a day and nothing else, and exactly one of the slots
+    // falls on it: that slot is the answer, whatever the model called the message ("thứ 7" labelled a question about
+    // slots). With any other word in it ("thứ 7 còn giờ nào") the model's reading of a question stands.
+    const slotOf = (v: string) => (v.startsWith('book|') ? v.split('|')[2] ?? '' : v);
+    const offered = pending?.key?.startsWith('viewing_') ? pending.options.filter((x) => /^\d{4}-\d\d-\d\dT/.test(slotOf(x.value))) : [];
+    if (norm && nlu?.intent === 'ask_slots' && offered.length && !quick) {
+      const day = norm.items.find((i) => i.key === 'viewing_date')?.value;
+      const words = nlu.patch.find((p) => p.key === 'viewing_date')?.raw ?? '';
+      const bare = !!words && !fold(t.text).replace(fold(words), '').replace(/[^a-z0-9]/g, '');
+      const onDay = bare && typeof day === 'string' ? offered.filter((x) => slotOf(x.value).startsWith(day)) : [];
+      if (onDay.length === 1) { quick = { question_id: pending!.id, value: onDay[0].value }; norm.items = []; norm.vague = []; }
+    }
     // Nor is a question about free slots: the day it asks about is answered, not saved as the day wanted.
-    if (norm && nlu?.intent === 'ask_slots') {
+    if (norm && nlu?.intent === 'ask_slots' && !quick) {
       const day = norm.items.find((i) => i.key === 'viewing_date')?.value;
       if (typeof day === 'string') t.askedDay = day;
       norm.items = []; norm.vague = []; norm.exclude = [];

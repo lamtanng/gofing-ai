@@ -1264,3 +1264,19 @@ test('"căn nào gần nhất?" read as a comparison of every listing shown is c
   const said = r.blocks.map((b: any) => b.text ?? '').join('\n');
   expect(said).not.toMatch(/chưa hiểu/); expect(said).toContain(ids[0]);
 });
+test('asked when to view, the user answers with a day and nothing else, and one offered slot falls on it: that slot is taken, even when the model calls it a question about slots', async () => {
+  await o.handleTurn({ text: 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 12 triệu' });
+  const q = questionOf((await o.handleTurn({ text: 'lấy căn L007' })).blocks);
+  const onSat = q.options.filter((x: any) => x.value.includes('2026-12-19'));
+  expect(q.id).toMatch(/viewing/); expect(onSat).toHaveLength(1);
+  const r = await withNlu({ intent: 'ask_slots', goals: ['ask_slots'], patch: [{ key: 'viewing_date', raw: 'thứ 7', plain: 'T7 19/12', mode: 'inferred' }] } as any).handleTurn({ text: 'thứ 7' });
+  const cards = cardsOf(r.blocks);
+  expect(cards.map((c: any) => c.action)).toContain('book_viewing');
+  expect(cards[0].params).toMatchObject({ listing_id: 'L007', slot: onSat[0].value });
+});
+test('asked when to view, a question about a day is still a question: that day\'s slots, no card', async () => {
+  await o.handleTurn({ text: 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 12 triệu' });
+  await o.handleTurn({ text: 'lấy căn L007' });
+  const r = await withNlu({ intent: 'ask_slots', patch: [{ key: 'viewing_date', raw: 'thứ 7', mode: 'explicit' }] } as any).handleTurn({ text: 'thứ 7 còn giờ nào' });
+  expect(cardsOf(r.blocks)).toEqual([]); expect(questionOf(r.blocks).options.map((x: any) => x.label)).toEqual(['T7 19/12 17:00']);
+});

@@ -225,3 +225,10 @@ test('words the model quotes one letter off from the message still count as word
   // two letters off is another word
   expect(rec('tìm nhà ở phú nhân dân', { patch: [{ key: 'areas', raw: 'Gò Vấp', mode: 'explicit' }] }).nlu.patch).toEqual([]);
 });
+
+test('the day of a viewing is not a place in the list, also when only code read the day', () => {
+  const r = rec('cho em xem nhà thứ 7 nha', { intent: 'unknown', refs: [{ raw: 'nhà thứ 7', by: 'order', index: 6 }], vague: [{ key: 'viewing_date', raw: 'thứ 7' }] });
+  expect(r.nlu.refs).toEqual([]); expect(item(r, 'viewing_date')).toEqual(date('thứ 7'));
+  // "căn thứ 2" is a place in the list: code reads no day in it
+  expect(rec('lấy căn thứ 2 đi', { intent: 'select', refs: [{ raw: 'căn thứ 2', by: 'order', index: 1 }] }).nlu.refs).toEqual([{ raw: 'căn thứ 2', index: 1 }]);
+});
