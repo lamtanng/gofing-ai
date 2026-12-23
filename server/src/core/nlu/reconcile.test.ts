@@ -212,3 +212,16 @@ test('a criterion the model reworded is read from the message by code when code 
   const r = rec('tìm nhà q3 nha', { intent: 'search', patch: [{ key: 'areas', raw: 'Quận Ba', value: ['Quận 3'], mode: 'explicit' }] });
   expect(r.nlu.patch).toEqual([{ key: 'areas', raw: 'Quận 3', mode: 'explicit' }]);
 });
+
+// ---- the model quotes the message with a typo put right ----
+test('words the model quotes one letter off from the message still count as words of the message; numbers must match', () => {
+  const r = rec('đặc lịch căng 1 thứ bẩy', { intent: 'book', goals: ['book:ref'], refs: [{ raw: 'căn 1', by: 'order', index: 0 }] });
+  expect(r.nlu.refs).toEqual([{ raw: 'căn 1', by: 'order', index: 0 }]);
+  // "căn 2" is not what "căng 1" says: the number differs
+  expect(rec('đặc lịch căng 1 thứ bẩy', { intent: 'book', refs: [{ raw: 'căn 2', by: 'order', index: 1 }] }).nlu.refs).toEqual([]);
+  // a criterion quoted with the spelling put right stays too
+  const fixed = { key: 'areas' as const, raw: 'Phú Nhuận', value: ['Phú Nhuận'], mode: 'explicit' as const };
+  expect(rec('tìm nhà ở phú nhận', { patch: [fixed] }).nlu.patch).toEqual([fixed]);
+  // two letters off is another word
+  expect(rec('tìm nhà ở phú nhân dân', { patch: [{ key: 'areas', raw: 'Gò Vấp', mode: 'explicit' }] }).nlu.patch).toEqual([]);
+});

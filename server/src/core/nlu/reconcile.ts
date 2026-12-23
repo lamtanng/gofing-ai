@@ -23,6 +23,15 @@ export type ReconcileContext = {
 };
 
 const EPOCH = new Date(0);
+
+/** One letter added, dropped or changed. */
+function oneLetterApart(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const [x, y] = a.length >= b.length ? [a, b] : [b, a];
+  return x.slice(i + 1) === y.slice(x.length === y.length ? i + 1 : i);
+}
 const NUM_WORD: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5 };
 const BOOK_WORDS = /\b(?:dat lich|dat hen|hen xem|lich xem|xem nha|xem can|coi nha|coi can|qua xem|qua coi|di xem|book|viewing|dat (?:can|cai|luon)|(?:doi|chuyen) (?:sang|qua|lai|ngay|lich))\b/;
 const ASKS_BOOKING = /\b(?:dat lich|dat hen|hen xem|book)\b/;
@@ -79,7 +88,11 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   const when = nlu.patch.filter((p) => p.key.startsWith('viewing_')).map((p) => fold(p.raw)).filter(Boolean);
   // "học Bách Khoa … gần trường" → the model says "trường Bách Khoa": its words are all in the message, in another order.
   const said = new Set(f.split(/[^a-z0-9]+/).filter(Boolean));
-  const inWords = (r: string) => { const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length > 1 && ws.every((w) => said.has(w)); };
+  // The model quotes the message with a typo put right ("căn 1" for "căng 1"): a word one letter off from a word of the
+  // message is that word. Numbers and short words must match exactly.
+  const heard = [...said].filter((w) => /^[a-z]{3,}$/.test(w));
+  const near = (w: string) => said.has(w) || (/^[a-z]{3,}$/.test(w) && heard.some((s) => oneLetterApart(w, s)));
+  const inWords = (r: string) => { const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length > 1 && ws.every(near); };
   const pointsAt = (raw: string) => { const r = fold(raw).trim(); return !!r && (f.includes(r) || inWords(r)) && !when.some((w) => r.includes(w) || w.includes(r)); };
   // How the message points at a listing is the model's reading (`by`); which listing that is, code looks up. A position
   // counts when code reads a number in the words or the model calls it an order; an owner is found by name among the
@@ -109,7 +122,7 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   // The viewing day: said outright in a message about viewing, it is explicit whatever the model made of it.
   // A criterion is words of this message. One whose words are not here was copied from the brief or an earlier message,
   // or stands for something left unsaid: it is dropped, and what code itself reads for that key takes its place.
-  const inMessage = (raw: string) => { const r = fold(raw).trim(); const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length ? f.includes(r) || ws.every((w) => said.has(w)) : !r; };
+  const inMessage = (raw: string) => { const r = fold(raw).trim(); const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length ? f.includes(r) || ws.every(near) : !r; };
   const kept = nlu.patch.filter((p) => inMessage(p.raw));
   const stray = new Set(nlu.patch.filter((p) => !inMessage(p.raw)).map((p) => p.key));
   let patch = [...kept, ...code.patch.filter((c) => stray.has(c.key) && !kept.some((p) => p.key === c.key))];
