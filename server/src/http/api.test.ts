@@ -162,3 +162,15 @@ test('session history shows the live card (newest token and status), not the one
   const card = blocks.find((b: any) => b.type === 'confirmation' && b.card.id === book.id).card;
   expect(card.token).toBe(ed.token); expect(card.token).not.toBe(book.token);
 });
+test('POST with a JSON content-type but an empty body is accepted (curl -H content-type …)', async () => {
+  for (const url of ['/api/admin/reset', '/api/admin/new-session', '/api/settings/llm/test']) {
+    const r = await app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload: '' });
+    expect(r.statusCode).toBe(200);
+  }
+  const bad = await app.inject({ method: 'POST', url: '/api/chat', headers: { 'content-type': 'application/json' }, payload: '{nope' });
+  expect(bad.statusCode).toBe(400);
+});
+test('JSON bodies cannot smuggle __proto__', async () => {
+  const r = await app.inject({ method: 'POST', url: '/api/chat', headers: { 'content-type': 'application/json' }, payload: '{"text":"tìm nhà","__proto__":{"polluted":1}}' });
+  expect(r.statusCode).toBe(200); expect(({} as any).polluted).toBeUndefined();
+});

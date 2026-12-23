@@ -19,6 +19,15 @@ export async function buildApp(opts: AppOpts): Promise<FastifyInstance> {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 10 * 1024 * 1024 });
   const c = createContext(opts);
 
+  // `curl -H 'content-type: application/json' -X POST …` with no body is a normal judge call: treat it as {}.
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = String(body).trim();
+    if (!text) return done(null, {});
+    // Same protection as Fastify's default parser: drop __proto__ / constructor keys.
+    try { done(null, JSON.parse(text, (k, v) => (k === '__proto__' || k === 'constructor' ? undefined : v))); } catch { done(Object.assign(new Error('invalid_json'), { statusCode: 400 }), undefined); }
+  });
+
   // Error bodies are fixed codes: never echo input, stack or provider text (which could contain a key).
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) return reply.code(400).send({ error: 'invalid_input' });
