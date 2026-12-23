@@ -1,5 +1,5 @@
 import type { ComposerCard, ListingView } from '@gofind/shared/contracts';
-import { runComposer, templateComposer, toComposerCard, validateComposer } from './composer';
+import { runComposer, sanitizeField, templateComposer, toComposerCard, validateComposer } from './composer';
 import { llmFailing, llmReturning, llmSpy } from './testkit';
 
 const card = (id: string, o: Partial<ComposerCard> = {}): ComposerCard =>
@@ -70,4 +70,14 @@ test('every logged attempt is reported (client call_ids, e.g. json-mode fallback
   const l = { async call() { return { ok: true as const, text: '{"compare":"L1","message":"hẹn {{slot}}"}', call_id: 'B', call_ids: ['A', 'B'], usage: { input: 1, output: 1, cached: 0 } }; } };
   const r = await runComposer(l, { top: [card('L1')], best: 'L1', owner_name: 'A', ask: [] }, { compact: false, subtask_id: 'S8' });
   expect(r.call_ids).toEqual(['A', 'B']);
+});
+
+test('a phone inside a short field (owner name) never reaches the model or the message', async () => {
+  const llm = llmSpy('{}');
+  await runComposer(llm, { top: [], best: 'L1', owner_name: 'Anh Tuấn 0901234567', ask: [] }, { compact: false, subtask_id: 'S8' }).catch(() => {});
+  expect(JSON.stringify(llm.reqs)).not.toMatch(/0901234567/);
+  expect(templateComposer({ top: [], best: 'L1', owner_name: 'Anh Tuấn 0901234567', ask: [] }).message).not.toMatch(/\d{7}/);
+});
+test('sanitizeField removes full and already-masked phones', () => {
+  expect(sanitizeField('Anh Tuấn 0901234567')).toBe('Anh Tuấn'); expect(sanitizeField('Chị Lan 090****567')).toBe('Chị Lan');
 });

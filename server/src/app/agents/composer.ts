@@ -2,6 +2,7 @@ import { ComposerOutputSchema, type ComposerCard, type ComposerInput, type Compo
 import { formatVnd } from '@gofind/shared/normalize/money';
 import { fold } from '@gofind/shared/normalize/text';
 import { COPY, fill } from '../../core/reply/copy';
+import { findPhones } from '../../core/privacy/phone';
 import { extractJson } from './extractJson';
 import { COMPOSER_SYSTEM, MAX_TOKENS, wrapData } from './prompts';
 import { idsOf, type LlmLike } from './types';
@@ -9,8 +10,10 @@ import { idsOf, type LlmLike } from './types';
 
 const SLOT = '{{slot}}';
 
+/** Remove every phone, full or already masked (090****567): the model never receives a number. */
+const stripPhones = (s: string) => findPhones(s).reverse().reduce((t, p) => t.slice(0, p.start) + t.slice(p.end), s).replace(/\d[\d\s.\-]*\*{2,}[\d\s.\-*]*/g, '');
 /** Strip control chars and angle brackets, cut to 40 chars: listing-sourced text is data, never instructions. */
-export const sanitizeField = (s: string) => s.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+export const sanitizeField = (s: string) => stripPhones(s).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 
 /** The only listing shape the composer ever sees: no title, description, address or phone. */
 export function toComposerCard(v: ListingView): ComposerCard {
