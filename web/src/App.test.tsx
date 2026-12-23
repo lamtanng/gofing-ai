@@ -22,3 +22,11 @@ test('a role change clears the transcript, which may hold data shown to the prev
   fireEvent.change(screen.getByLabelText('Vai'), { target: { value: 'guest' } });
   await waitFor(() => expect(screen.queryByText('trả lời')).toBeNull());
 });
+
+test('brief and plan tabs show their screens', async () => {
+  renderWithApi(<App />, mockApi());
+  fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
+  expect(await screen.findByText('Search Brief')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Kế hoạch & Log' }));
+  expect(await screen.findByText('Kế hoạch gần nhất')).toBeTruthy();
+});

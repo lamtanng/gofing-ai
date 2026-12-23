@@ -1,7 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Toolbar } from './components/Toolbar';
+import { Brief } from './screens/Brief';
 import { Chat } from './screens/Chat';
+import { PlanLog } from './screens/PlanLog';
 import { Settings } from './screens/Settings';
 
 const TABS = [['chat', 'Chat'], ['brief', 'Brief'], ['plan', 'Kế hoạch & Log'], ['settings', 'Cài đặt']] as const;
@@ -36,6 +38,8 @@ export function App() {
         <div hidden={tab !== 'chat'}>
           <Chat key={epoch} restore={epoch === 0} onShowPlan={() => setTab('plan')} onEditBrief={() => setTab('brief')} />
         </div>
+        {tab === 'brief' && <Brief />}
+        {tab === 'plan' && <PlanLog />}
         {tab === 'settings' && <Settings />}
       </main>
     </div>
