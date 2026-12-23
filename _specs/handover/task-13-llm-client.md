@@ -127,3 +127,9 @@ stripSecret(text: string, secret?: string): string
   - `POST /api/admin/task` → `telemetry.setTask`. Reset xoá DB thì `run_id`, `task_id`, `cache_hits` mất theo (đúng spec §17.7); **không** gọi `keys.clear()`.
   - Export: `telemetry.taskIds()`, `calls(task_id)`, `durationMs(task_id)`, `cacheHits(task_id)`; `provider_host = new URL(keys.get().baseUrl).host` hoặc `'mock'`. Đổi model → xoá cache agent.
   - Fastify logger nhớ `redact` cho `req.headers.authorization`, `req.body.apiKey`.
+
+## Bổ sung sau khi hoàn thành (2026-12-23)
+- **Ruling:** request luôn gửi `stream: false`.
+  - *Vì sao:* 9router 0.6.2 coi thiếu `stream` là `true` và trả SSE, khiến `llm.call` báo `bad_response`.
+  - *Sai thì mất gì:* provider nào từ chối trường này sẽ trả lỗi 400; đây là trường chuẩn của API kiểu OpenAI nên rủi ro thấp.
+- **Test:** `npx vitest run server/src/infra/llm/llm.test.ts` → 26/26; `npm test` → 692/692. Chưa gọi thử với 9router thật (cần API key).
