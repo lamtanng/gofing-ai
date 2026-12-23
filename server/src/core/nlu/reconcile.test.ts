@@ -1,10 +1,10 @@
 import type { NluOutput, Place } from '@gofind/shared/contracts';
-import { reconcile } from './reconcile';
+import { reconcile, type ReconcileContext } from './reconcile';
 
 const P: Place[] = [{ id: 'P01', name: 'Chợ Bến Thành', aliases: ['quận 1'], lat: 10.77, lng: 106.69 }];
 const CTX = { lastResults: ['A1', 'B2', 'C3'], listingIds: ['A1', 'B2', 'C3', 'D4'], places: P, booking: false };
 const nlu = (o: Partial<NluOutput> = {}): NluOutput => ({ intent: 'unknown', goals: [], patch: [], refs: [], places_raw: [], vague: [], ...o });
-const rec = (text: string, o: Partial<NluOutput> = {}, ctx: Partial<typeof CTX> = {}) => reconcile(nlu(o), text, { ...CTX, ...ctx });
+const rec = (text: string, o: Partial<NluOutput> = {}, ctx: Partial<ReconcileContext> = {}) => reconcile(nlu(o), text, { ...CTX, ...ctx });
 const item = (r: ReturnType<typeof rec>, key: string) => r.nlu.patch.find((p) => p.key === key);
 const date = (raw: string, mode: 'explicit' | 'inferred' = 'explicit') => ({ key: 'viewing_date' as const, raw, mode });
 
@@ -132,4 +132,23 @@ test('a place the model words differently is kept when every word of it is in th
   expect(r.nlu.places_raw).toEqual(['trường Bách Khoa']); expect(item(r, 'landmark')?.raw).toBe('trường Bách Khoa');
   expect(rec(text, { places_raw: ['Đại học Bách Khoa Hà Nội'] }).nlu.places_raw).toEqual([]);
   expect(rec('căn nào gần trường', { places_raw: ['trường Bách Khoa'] }).nlu.places_raw).toEqual([]);
+});
+
+// ---- a status label on a question about free viewing slots ----
+const WHEN = { booking: true, askingWhen: true, hasStatus: false };
+test('a day or hour named while the app asks when to view is about the viewing, whatever label the model gave', () => {
+  const r = rec('CN còn lịch k?', { intent: 'ask_status' }, WHEN);
+  expect(r.nlu.intent).toBe('ask_slots'); expect(item(r, 'viewing_date')).toMatchObject({ raw: 'CN', mode: 'explicit' });
+  expect(rec('9h sáng mai được không', { intent: 'ask_status' }, WHEN).nlu).toMatchObject({ intent: 'ask_slots' });
+});
+test('with no viewing booked or waiting there is no status to ask about: a day named is a viewing day', () => {
+  expect(rec('thứ 3 có slot nào không', { intent: 'ask_status' }, { hasStatus: false }).nlu.intent).toBe('ask_slots');
+});
+test('a status question stays one: no day in it, or a day while a viewing is booked or waits', () => {
+  expect(rec('xong chưa á', { intent: 'ask_status' }, WHEN).nlu.intent).toBe('ask_status');
+  expect(rec('lịch chủ nhật xong chưa', { intent: 'ask_status' }, { booking: true, hasStatus: true }).nlu.intent).toBe('ask_status');
+});
+test('a question about free slots or about distance never adds a booking of its own', () => {
+  expect(rec('CN đặt lịch được không', { intent: 'ask_slots' }).nlu.goals).toEqual([]);
+  expect(rec('căn nào gần chỗ đặt lịch khám', { intent: 'ask_distance' }).nlu.goals).toEqual([]);
 });
