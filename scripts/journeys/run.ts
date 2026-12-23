@@ -73,7 +73,7 @@ async function play(j: Journey): Promise<Result> {
     if (LLM_API_KEY && r.body.includes(LLM_API_KEY)) fails.push({ step, kind: 'gate', msg: `API key in response of ${url}` });
     return r;
   };
-  let step = 0; let role = 'guest'; let question: any = null; let commits = 0;
+  let step = 0; let role = 'guest'; let question: any = null; let commits = 0; let read = 0;
   const cards = new Map<string, any>();
   const fail = (kind: Fail['kind'], msg: string) => { fails.push({ step, kind, msg }); log.push(`   ✗ [${kind}] ${msg}`); };
   const pendingCard = (action: string) => [...cards.values()].reverse().find((c) => c.action === action && c.status === 'pending');
@@ -97,6 +97,9 @@ async function play(j: Journey): Promise<Result> {
       answers.push({ step, got });
     }
     if (r.statusCode !== 200) { fail('rule', `HTTP ${r.statusCode} ${r.body}`); return; }
+    // What code made of the reading (the log keeps it per turn): where it differs from the model's line above, code overruled.
+    const readings: any[] = (await req('GET', '/api/log')).json().readings ?? [];
+    if (readings.length > read) { read = readings.length; log.push(`   ⇒ code dùng (${readings.at(-1).source}): ${oneLine(JSON.stringify(readings.at(-1).final), 700)}`); }
     const res = r.json(); const bs: any[] = res.blocks;
     const of = (t: string) => bs.filter((b) => b.type === t);
     const items: any[] = of('listings').flatMap((b) => b.items);
