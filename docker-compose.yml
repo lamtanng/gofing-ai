@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - gofind-data:/app/var
+    extra_hosts:
+      # lets a judge point the model base URL at a provider running on the host, e.g. http://host.docker.internal:11434/v1
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+volumes:
+  gofind-data:

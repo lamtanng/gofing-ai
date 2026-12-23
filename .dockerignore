@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+**/dist
+var
+data/*.db
+.git
+.claude
+.superpowers
+_setup
+_specs
+*.docx
+*.log
