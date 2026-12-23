@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Toolbar } from './components/Toolbar';
+import { Chat } from './screens/Chat';
 import { Settings } from './screens/Settings';
 
 const TABS = [['chat', 'Chat'], ['brief', 'Brief'], ['plan', 'Kế hoạch & Log'], ['settings', 'Cài đặt']] as const;
@@ -10,7 +11,11 @@ export function App() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>('chat');
 
-  function onDataChanged(_clearChat: boolean) {
+  /** bumping it remounts the chat with an empty transcript */
+  const [epoch, setEpoch] = useState(0);
+
+  function onDataChanged(clearChat: boolean) {
+    if (clearChat) setEpoch((n) => n + 1);
     // Drop everything fetched under the previous role/session/data set.
     void queryClient.resetQueries();
   }
@@ -26,7 +31,13 @@ export function App() {
           </button>
         ))}
       </nav>
-      <main className="mx-auto max-w-6xl p-4">{tab === 'settings' && <Settings />}</main>
+      <main className="mx-auto max-w-6xl p-4">
+        {/* kept mounted so the transcript survives tab switches */}
+        <div hidden={tab !== 'chat'}>
+          <Chat key={epoch} restore={epoch === 0} onShowPlan={() => setTab('plan')} onEditBrief={() => setTab('brief')} />
+        </div>
+        {tab === 'settings' && <Settings />}
+      </main>
     </div>
   );
 }
