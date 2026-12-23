@@ -158,3 +158,8 @@ test('summary: stale marker, missing omitted, money in tr/k, time range, empty b
   expect(briefSummary(b)).toBe('budget_min=8.5tr(s); size_min=50m2(c); date=2026-12-19(c); time=13:00-18:00(c)');
   expect(briefSummary({})).toBe('');
 });
+test('two amounts on the table: both are kept with the question, any of the three can be chosen', () => {
+  const r = applyPatch(confirmed12, [{ ...guess('budget_max_vnd', 13e6), alt: 10e6 }], LATER);
+  expect(r.brief.budget_max_vnd).toMatchObject({ value: 12e6, pending_conflict: { value: 13e6, alt: 10e6 } });
+  for (const [choice, value] of [['alt', 10e6], ['new', 13e6], ['old', 12e6]] as const) expect(resolveConflict(r.brief, 'budget_max_vnd', choice, LATER).budget_max_vnd).toMatchObject({ value, status: 'confirmed' });
+});

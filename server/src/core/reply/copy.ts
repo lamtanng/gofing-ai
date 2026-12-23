@@ -7,6 +7,8 @@ import type { BriefKey } from '@gofind/shared/contracts';
 export const COPY = {
   // --- clarify questions (Task 11, spec §6) ---
   conflict_budget: 'Trước đó bạn chốt ngân sách tối đa {old}, giờ là {new}. Dùng mức nào?',
+  conflict_two: 'Ngân sách đang là {old}. Bạn muốn đổi sang {a} hay {b}?',
+  opt_keep_value: 'Giữ {value}',
   conflict_many: 'Tiêu chí mới khác tiêu chí bạn đã chốt: {changes}. Dùng tiêu chí mới cho tất cả?',
   conflict_hold: 'Mình chờ bạn chọn tiêu chí rồi mới tìm và chuẩn bị tiếp.',
   opt_keep_old: 'Giữ tiêu chí cũ',
@@ -70,6 +72,8 @@ export const COPY = {
   result_over: 'Không có căn nào đúng ngân sách, đây là {n} căn vượt tối đa 5%.',
   booking_replaced: 'Mình đã huỷ thẻ đặt lịch cũ vì bạn đổi ngày giờ xem.',
   booking_no_slots: 'Căn {id} hiện không còn slot xem nhà nào.',
+  weekend_one: 'Cuối tuần này căn {id} chỉ còn lịch trống {day}.',
+  weekend_none: 'Căn {id} không còn lịch trống cuối tuần này, đây là các ngày khác còn trống.',
   date_unread: 'Mình chưa xác định được "{raw}" là ngày nào nên chưa dùng.',
   time_taken: 'Căn {id} không có lịch trống lúc {time} ngày {date}.',
   pick_free_slot: 'Bạn chọn khung còn trống nào dưới đây?',

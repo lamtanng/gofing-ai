@@ -66,6 +66,12 @@ function conflictQuestion(key: string, data: OptionSource): Pick<Question, 'text
   const c = data.brief[key as BriefKey];
   const oldV = valueText(key, c?.value, data);
   const newV = valueText(key, c?.pending_conflict?.value, data);
+  const alt = c?.pending_conflict?.alt;
+  if (alt !== undefined) {
+    const a = valueText(key, alt, data);
+    return { text: fill(COPY.conflict_two, { old: oldV, a, b: newV }),
+      options: [{ label: a, value: 'alt' }, { label: newV, value: 'new' }, { label: fill(COPY.opt_keep_value, { value: oldV }), value: 'old' }] };
+  }
   const label = CRITERION_LABEL[key as BriefKey] ?? key;
   const text = key === 'budget_max_vnd'
     ? fill(COPY.conflict_budget, { old: oldV, new: newV })
