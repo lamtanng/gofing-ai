@@ -1,13 +1,13 @@
 {
-  "run_id": "2026-12-23-032c54a9",
+  "run_id": "2026-12-23-3b3da3bf",
   "model": "loopback-estimate",
   "provider_host": "loopback.invalid",
   "tasks": [
     {
       "task_id": "T1",
-      "duration_ms": 69,
+      "duration_ms": 53,
       "plan": {
-        "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+        "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
         "task_id": "T1",
         "intent": "search_compare_book_draft",
         "goals": [
@@ -105,9 +105,9 @@
             ],
             "depends_on": [],
             "status": "done",
-            "tokens_used": 790,
+            "tokens_used": 813,
             "call_ids": [
-              "c-e6090b49-e340-47d6-a45f-44314484ed55"
+              "c-6ee81258-f029-47e9-96ce-bfc3052a887b"
             ]
           },
           {
@@ -575,7 +575,7 @@
       },
       "plans": [
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "task_id": "T1",
           "intent": "search_compare_book_draft",
           "goals": [
@@ -673,9 +673,9 @@
               ],
               "depends_on": [],
               "status": "done",
-              "tokens_used": 790,
+              "tokens_used": 813,
               "call_ids": [
-                "c-e6090b49-e340-47d6-a45f-44314484ed55"
+                "c-6ee81258-f029-47e9-96ce-bfc3052a887b"
               ]
             },
             {
@@ -1144,15 +1144,15 @@
       ],
       "subtasks": [
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S1",
           "agent": "model:nlu",
           "status": "done",
-          "tokens_used": 790,
+          "tokens_used": 813,
           "token_budget": 900
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S2",
           "agent": "code:brief",
           "status": "done",
@@ -1160,7 +1160,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S3",
           "agent": "code:search",
           "status": "done",
@@ -1168,7 +1168,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S4",
           "agent": "code:rank",
           "status": "done",
@@ -1176,7 +1176,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S5",
           "agent": "code:geo",
           "status": "done",
@@ -1184,7 +1184,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S6",
           "agent": "code:slots",
           "status": "done",
@@ -1192,7 +1192,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S7",
           "agent": "code:decide",
           "status": "done",
@@ -1200,7 +1200,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S8",
           "agent": "model:composer",
           "status": "done",
@@ -1208,7 +1208,7 @@
           "token_budget": 1350
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S9",
           "agent": "gate",
           "status": "waiting_confirmation",
@@ -1216,7 +1216,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-e930a49a-797e-43d2-b4d7-a55953bc16f3",
+          "plan_id": "PL-56ec323a-09b3-469b-9301-01f61498cf71",
           "id": "S10",
           "agent": "gate",
           "status": "waiting_confirmation",
@@ -1226,26 +1226,26 @@
       ],
       "calls": [
         {
-          "call_id": "c-e6090b49-e340-47d6-a45f-44314484ed55",
-          "run_id": "2026-12-23-032c54a9",
+          "call_id": "c-6ee81258-f029-47e9-96ce-bfc3052a887b",
+          "run_id": "2026-12-23-3b3da3bf",
           "task_id": "T1",
           "turn": 1,
           "agent": "nlu",
           "subtask_id": null,
           "purpose": "nlu",
-          "input_tokens": 662,
+          "input_tokens": 685,
           "cached_input_tokens": 0,
           "output_tokens": 128,
           "usage_source": "estimated",
           "retry_of": null,
-          "latency_ms": 19,
+          "latency_ms": 23,
           "model": "loopback-estimate",
           "status": "ok",
-          "at": "2026-12-23T17:32:55.909Z"
+          "at": "2026-12-23T23:30:14.531Z"
         },
         {
-          "call_id": "c-db3f17a4-54f7-4635-9b45-ef3a0263efd4",
-          "run_id": "2026-12-23-032c54a9",
+          "call_id": "c-a3d3f22b-19cf-4374-92e1-2ce3d58ba9fe",
+          "run_id": "2026-12-23-3b3da3bf",
           "task_id": "T1",
           "turn": 1,
           "agent": "composer",
@@ -1259,15 +1259,15 @@
           "latency_ms": 2,
           "model": "loopback-estimate",
           "status": "ok",
-          "at": "2026-12-23T17:32:55.944Z"
+          "at": "2026-12-23T23:30:14.551Z"
         }
       ],
       "totals": {
         "calls": 2,
-        "input_tokens": 1010,
+        "input_tokens": 1033,
         "cached_input_tokens": 0,
         "output_tokens": 244,
-        "total_tokens": 1254,
+        "total_tokens": 1277,
         "cache_hits": 0
       }
     }
