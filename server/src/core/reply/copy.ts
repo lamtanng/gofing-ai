@@ -124,6 +124,9 @@ export const COPY = {
   label_pet_unknown: 'Chưa rõ chính sách thú cưng — nên hỏi chủ nhà',
   distance: '≈ {km} km (ước tính)',
   no_place: 'Chưa có dữ liệu địa điểm "{raw}" nên chưa tính được quãng đường.',
+  distance_order: 'Quãng đường ước tính tới {place}, từ gần đến xa: {list}.',
+  distance_one: 'Quãng đường ước tính tới {place}: {list}.',
+  distance_item: '{id} ≈ {km} km',
   assumption_prefix: 'Giả định:',
   llm_degraded: 'Không gọi được model, đang dùng chế độ rút gọn.',
 } as const;
