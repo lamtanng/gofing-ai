@@ -30,6 +30,8 @@ export type LlmDeps = {
 const TIMEOUT_MS = 20_000;
 const JSON_REJECT_STATUS = new Set([400, 415, 422]);
 const JSON_REJECT_MSG = /response[_ ]?format|json/i;
+/** Error text that names no cause (some providers answer an unknown field with a bare 400). */
+const GENERIC_MSG = /^(?:|bad request|invalid request|invalid argument|unprocessable entity|unsupported media type|http_?\d{3}|\{\})\.?$/i;
 
 type Attempt = { result: LlmResult; jsonRejected: boolean };
 
@@ -112,7 +114,8 @@ export function createLlm(deps: LlmDeps) {
       if (reported) { usage = reported; source = 'provider'; }
       if (!res.ok) {
         const msg = providerMessage(parsed, raw);
-        jsonRejected = withJson && JSON_REJECT_STATUS.has(res.status) && JSON_REJECT_MSG.test(msg);
+        // Refusal of response_format: an explicit message, or a reason-less 400/415/422 while JSON support is unprobed.
+        jsonRejected = withJson && JSON_REJECT_STATUS.has(res.status) && (JSON_REJECT_MSG.test(msg) || (deps.keys.jsonMode === 'unknown' && GENERIC_MSG.test(msg.trim())));
         result = { ok: false, error: sanitizeError(`http_${res.status}: ${msg}`, cfg.apiKey), call_id, call_ids: [call_id] };
       } else {
         const content = parsed?.choices?.[0]?.message?.content;

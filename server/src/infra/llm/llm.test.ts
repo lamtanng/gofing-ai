@@ -205,3 +205,16 @@ test('request bodies never contain the key (only the Authorization header does)'
   await llm(f).call(req);
   expect(JSON.stringify(f.bodies)).not.toContain(KEY);
 });
+
+test('bare 400 while json mode is still unknown → one retry without response_format', async () => {
+  const f = fakeFetch([{ status: 400, body: { error: { message: 'Bad Request' } } }, ok]);
+  const r = await llm(f).call({ ...req, json: true });
+  expect(r.ok).toBe(true); expect(f.bodies[1].response_format).toBeUndefined(); expect(keys.jsonMode).toBe('no');
+  expect(tel.calls().slice(-1)[0].retry_of).toBe(tel.calls().slice(-2)[0].call_id);
+});
+test('bare 400 once json mode is known to work → no blind retry', async () => {
+  keys.jsonMode = 'yes';
+  const f = fakeFetch([{ status: 400, body: { error: { message: 'Bad Request' } } }, ok]);
+  const r = await llm(f).call({ ...req, json: true });
+  expect(r.ok).toBe(false); expect(f.bodies).toHaveLength(1);
+});
