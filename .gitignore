@@ -7,3 +7,4 @@ _setup
 .env.*
 *.log
 .claude/worktrees/
+var/
