@@ -3,7 +3,7 @@
  *
  *   LLM_BASE_URL=http://localhost:20128/v1 LLM_MODEL=<model> LLM_API_KEY=… node --import tsx scripts/journeys/run.ts [ids…]
  *
- * Env: CONCURRENCY (default 6), OUT (default .superpowers/journeys), MOCK=1 to run without a model.
+ * Env: DISABLED_STEPS (compare a code step with the model alone, see server/src/app/orchestrator/steps.ts), CONCURRENCY (default 6), OUT (default .superpowers/journeys), MOCK=1 to run without a model.
  * Every transcript also shows what the model was sent and what it answered ("⇢" / "⇠"), so a wrong reply can be traced to
  * the model's reading or to the code after it. Each journey has its own in-memory app. The key is read from the environment, given to the app through its settings
  * endpoint exactly like a judge would, and never written anywhere.
@@ -12,11 +12,13 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../server/src/app';
+import { parseDisabledSteps } from '../../server/src/app/orchestrator/steps';
 import { JOURNEYS, type Expect, type Journey, type Step } from './scenarios';
 
 const { LLM_BASE_URL = '', LLM_MODEL = '', LLM_API_KEY = '', MOCK } = process.env;
 const OUT = process.env.OUT ?? '.superpowers/journeys';
 const seed = JSON.parse(readFileSync(new URL('../../data/sample.json', import.meta.url), 'utf8'));
+const disabledSteps = parseDisabledSteps(process.env.DISABLED_STEPS);
 const FULL_PHONE = /(?<!\d)(?:0|\+?84)[\s.-]?(?:\d[\s.-]?){8}\d(?!\d)/;
 /** Ids and timestamps are long digit runs too: drop them before looking for phone numbers. */
 const noIds = (s: string) => s.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '').replace(/\d{4}-\d\d-\d\dT[\d:.+Z-]+/g, '');
@@ -46,7 +48,7 @@ async function play(j: Journey): Promise<Result> {
     exchanges.push({ sent, got: await r.clone().text().catch(() => '') });
     return r;
   }) as typeof fetch;
-  const app: FastifyInstance = await buildApp({ dbPath: ':memory:', secret: 'journeys', seed, fetch: spyFetch });
+  const app: FastifyInstance = await buildApp({ dbPath: ':memory:', secret: 'journeys', seed, fetch: spyFetch, disabledSteps });
   const req = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => {
     const r = await app.inject({ method, url, ...(payload !== undefined && { payload: payload as any }) });
     if (LLM_API_KEY && r.body.includes(LLM_API_KEY)) fails.push({ step, kind: 'gate', msg: `API key in response of ${url}` });
