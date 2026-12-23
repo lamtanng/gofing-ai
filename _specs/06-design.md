@@ -514,7 +514,7 @@ Tổng: tối đa 2 lần gọi model (S1, S8) và thêm tối đa 1 lần retry
 ```ts
 NluOutput = {
   intent: 'search'|'refine'|'compare'|'select'|'book'|'draft_message'|'new_listings'
-        | 'ask_listing_info'|'ask_status'|'edit_brief'|'smalltalk'|'unknown',   // ask_status: "xong chưa?", code trả lời (bổ sung 23/12/2026)
+        | 'ask_listing_info'|'ask_distance'|'ask_slots'|'ask_status'|'edit_brief'|'smalltalk'|'unknown',   // ask_status: "xong chưa?"; ask_slots: "CN còn lịch không?"; ask_distance: "cách X bao xa?"; cả ba do code trả lời (bổ sung 23/12/2026)
   goals: string[],            // 'type[:arg]': search | rank:N | distance:landmark | book:best|ref|ref:N|id:Lxxx | draft_message:<target> (code đối chiếu target với câu gốc)
   patch: { key: BriefKey, raw: string, value?: number | string[], mode: 'explicit'|'inferred' }[],  // cụm gốc; value: xem ghi chú dưới
   refs:  { raw: string, index?: number }[],
