@@ -2,6 +2,7 @@ import type { BriefKey } from '@gofind/shared/contracts';
 import { parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
+import { findAreasInText } from '../geo/area';
 import { canonicalText, foldSameLength } from './spans';
 
 /** Structural subset of Task 11's Question: all the fast path needs. */
@@ -19,6 +20,12 @@ const ORDINAL: Record<string, number> = { nhat: 1, 'dau tien': 1, dau: 1, hai: 2
 
 const SELECT = new RegExp(String.raw`^(?:(?:minh |toi |em )?(?:chon|xem|lay|dat|book)\s+)?(?:can|cai|tin)\s+(?:(?:thu|so)\s+)?(\d{1,2}|nhat|dau tien|dau|hai|nhi|ba|tu|nam|cuoi cung|cuoi)${TAIL}`);
 const NEW = new RegExp(String.raw`^(?:co\s+)?(?:can|tin|nha|phong|gi)\s+(?:nao\s+)?moi(?:\s+(?:khong|ko|k|chua|ha|hong))?${TAIL}`);
+
+/** "có căn mới chưa bạn", "hôm nay có gì mới không": a question about new listings, however it is worded. */
+export function asksForNew(text: string): boolean {
+  const f = fold(text);
+  return /\b(?:co|con)\s+(?:them\s+)?(?:can|tin|nha|phong|gi|cai)\s+(?:nao\s+|gi\s+)?moi\b/.test(f) && /\b(?:khong|ko|k|chua|ha|hong|nua)\b|\?/.test(f);
+}
 
 // Single-criterion edits. Group 1 is the raw value; it must be short and validated by the normalizer.
 const EDITS: { key: BriefKey; re: RegExp; ok: (raw: string) => boolean }[] = [
@@ -53,7 +60,8 @@ export function fastPath(text: string, s: { lastResults: string[]; pendingQuesti
     return pos >= 1 && pos <= n ? { kind: 'select', index: pos - 1 } : null;
   }
 
-  if (NEW.test(f)) return { kind: 'new_listings' };
+  // Short, and naming no criterion of its own (those go to nlu): answered from the saved brief with 0 tokens.
+  if (NEW.test(f) || (asksForNew(orig) && orig.split(' ').length <= 10 && !/\d/.test(orig) && !findAreasInText(orig).length)) return { kind: 'new_listings' };
 
   for (const e of EDITS) {
     const m = e.re.exec(f);
@@ -69,7 +77,7 @@ export function fastPath(text: string, s: { lastResults: string[]; pendingQuesti
 }
 
 const DEPOSIT = /\b(?:dat coc|tien coc|coc truoc|coc giu|chuyen coc|giu cho bang coc)\b/;
-const PRICE_OFFER = /\b(?:tra gia|thuong luong|mac ca|ep gia|giam gia|de nghi gia|xin bot|bot gia)\b/;
+const PRICE_OFFER = /\b(?:tra gia|thuong luong|mac ca|ep gia|giam gia|de nghi gia|xin bot|bot gia)\b|\bchu (?:nha|tro)\b.*\b(?:bot|giam)\b/;
 
 /**
  * Deposit / price-offer requests (financial_legal tier, spec §5.3): always blocked, so they are caught in code
