@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA_SQL } from './schema';
+import { ALL_TABLES, SCHEMA_SQL } from './schema';
 
 export type Db = DatabaseSync;
 
@@ -22,4 +22,14 @@ export function tx<T>(db: Db, fn: () => T): T {
     db.exec('ROLLBACK');
     throw e;
   }
+}
+
+/** Judge "reset": empty every table in one transaction. app_state keys listed in `keep` survive (e.g. the judge clock). */
+export function wipe(db: Db, keep: string[] = []) {
+  tx(db, () => {
+    for (const t of ALL_TABLES) {
+      if (t === 'app_state') db.prepare(`DELETE FROM app_state WHERE key NOT IN (${keep.map(() => '?').join(',') || "''"})`).run(...keep);
+      else db.exec(`DELETE FROM ${t}`);
+    }
+  });
 }

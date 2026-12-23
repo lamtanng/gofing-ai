@@ -1,4 +1,5 @@
-import { openDb, tx } from './db';
+import { openDb, tx, wipe } from './db';
+import { ALL_TABLES } from './schema';
 
 const TABLES = ['app_state', 'listings', 'places', 'brief_criteria', 'user_state', 'sessions', 'messages', 'plans', 'subtasks',
   'confirmations', 'bookings', 'sent_messages', 'audit_log', 'llm_calls', 'turns'];
@@ -28,4 +29,13 @@ test('tx rolls back on error', () => {
     throw new Error('boom');
   })).toThrow('boom');
   expect(db.prepare(`SELECT COUNT(*) n FROM app_state`).get()).toMatchObject({ n: 0 });
+});
+
+test('wipe empties every table, keeping only the named app_state keys', () => {
+  const db = openDb(':memory:');
+  db.prepare(`INSERT INTO app_state(key, value_json) VALUES ('clock', '1'), ('viewer', '2')`).run();
+  db.prepare(`INSERT INTO sessions(id, user_id, created_at) VALUES ('s', 'u', 't')`).run();
+  wipe(db, ['clock']);
+  expect(db.prepare(`SELECT key FROM app_state`).all()).toEqual([{ key: 'clock' }]);
+  for (const t of ALL_TABLES.filter((t) => t !== 'app_state')) expect((db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as any).n).toBe(0);
 });
