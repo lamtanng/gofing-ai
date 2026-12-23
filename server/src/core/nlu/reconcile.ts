@@ -16,6 +16,10 @@ export type ReconcileContext = {
   booking: boolean;
   /** owners of the listings on screen: "căn của chị Ngọc" is a fact to look up (the model is never given these names) */
   owners?: { id: string; name: string }[];
+  /** the app's open question is when to view */
+  askingWhen?: boolean;
+  /** a card waits, or a viewing or message was carried out: there is something a status question can be about */
+  hasStatus?: boolean;
 };
 
 const EPOCH = new Date(0);
@@ -68,7 +72,7 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   let goals = nlu.goals
     .map((g) => (target && /^(?:book|draft_message)(?::|$)/.test(g) ? `${g.split(':')[0]}:${target}` : g))
     .filter((g) => !g.startsWith('rank:') || Number(g.slice(5)) === count);
-  if (ASKS_BOOKING.test(f) && !NOT_A_REQUEST.test(f) && !['smalltalk', 'ask_listing_info', 'ask_status'].includes(nlu.intent) && !goals.some((g) => g.startsWith('book'))) {
+  if (ASKS_BOOKING.test(f) && !NOT_A_REQUEST.test(f) && !['smalltalk', 'ask_listing_info', 'ask_status', 'ask_slots', 'ask_distance'].includes(nlu.intent) && !goals.some((g) => g.startsWith('book'))) {
     goals = [...goals, `book:${target ?? 'best'}`];
   }
 
@@ -77,14 +81,17 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   let vague = nlu.vague;
   const own = patch.find((p) => p.key === 'viewing_date');
   const read = code.patch.find((p) => p.key === 'viewing_date');
-  const aboutViewing = ctx.booking || !!own || nlu.intent === 'book' || nlu.intent === 'select' || goals.some((g) => g.startsWith('book'))
+  const hour = code.patch.find((p) => p.key === 'viewing_time');
+  // "CN còn lịch k?" labelled a status question: a day or hour named while the app asks when to view, or with nothing
+  // booked or waiting to report on, is a question about viewing slots.
+  const slots = nlu.intent === 'ask_slots' || (nlu.intent === 'ask_status' && (!!hour || (!!read && firmDate(read.raw))) && (!!ctx.askingWhen || ctx.hasStatus === false));
+  const aboutViewing = slots || ctx.booking || !!own || nlu.intent === 'book' || nlu.intent === 'select' || goals.some((g) => g.startsWith('book'))
     || vague.some((v) => v.key === 'viewing_date') || BOOK_WORDS.test(f);
   const day = own && firmDate(own.raw) && f.includes(fold(own.raw)) ? own.raw : aboutViewing && read && firmDate(read.raw) ? read.raw : null;
   if (day) {
     patch = [...patch.filter((p) => p.key !== 'viewing_date'), { key: 'viewing_date', raw: day, mode: 'explicit' }];
     vague = vague.filter((v) => v.key !== 'viewing_date');
   }
-  const hour = code.patch.find((p) => p.key === 'viewing_time');
   if (aboutViewing && hour && !patch.some((p) => p.key === 'viewing_time')) patch = [...patch, { key: 'viewing_time', raw: hour.raw, mode: 'explicit' }];
 
   // The user's own words with a value in them are a statement, not a guess, even if the model called them inferred.
@@ -114,7 +121,7 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   const fromModel = (nlu.exclude_areas ?? []).map((a) => normalizeArea(a)).filter((a): a is string => !!a && inText.includes(a));
   const exclude = [...new Set([...excludedAreas(text), ...fromModel])];
 
-  let { intent } = nlu;
+  let intent: NluOutput['intent'] = slots ? 'ask_slots' : nlu.intent;
   if (asksForNew(text) && patch.every((p) => p.key.startsWith('viewing_'))) { intent = 'new_listings'; goals = []; patch = []; }
 
   const { exclude_areas: _model, ...rest } = nlu;
