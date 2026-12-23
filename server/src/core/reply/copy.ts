@@ -62,6 +62,24 @@ export const COPY = {
   ask_fees: 'phí liên quan',
   ask_pet: 'có cho nuôi thú cưng không',
 
+  // --- replies for the remaining intents: every nlu label must end in an answer ---
+  smalltalk: 'Mình là trợ lý tìm nhà thuê của GoFind. Mình tìm và so sánh căn, ước tính quãng đường, soạn tin nhắn cho chủ nhà và chuẩn bị lịch xem để bạn xác nhận.',
+  unknown_intent: 'Mình chưa hiểu ý bạn. Mình có thể tìm và so sánh nhà thuê, ước tính quãng đường, soạn tin nhắn cho chủ nhà và chuẩn bị lịch xem.',
+  need_list: 'Mình cần có danh sách căn trước đã.',
+  need_two: 'Danh sách đang có {n} căn, cần ít nhất 2 căn để so sánh.',
+  which_listing: 'Mình chưa rõ bạn nói căn nào.',
+  brief_current: 'Tiêu chí đang dùng: {list}. Bạn nhắn tiêu chí mới, hoặc sửa ở tab Brief.',
+  brief_empty: 'Bạn chưa có tiêu chí nào được lưu.',
+  info_feat_yes: 'tin đăng có ghi {feat}',
+  info_feat_no: 'tin đăng không ghi là có {feat}, nên hỏi lại chủ nhà',
+  info_pet_none: 'không nhận thú cưng',
+  info_pet_cat: 'cho nuôi mèo',
+  info_pet_dog: 'cho nuôi chó',
+  info_pet_all: 'cho nuôi chó và mèo',
+  info_pet_unknown: 'chưa rõ chính sách thú cưng, nên hỏi chủ nhà',
+  info_price_stale: 'giá có thể đã thay đổi',
+  info_rest: 'Thông tin khác tin đăng không ghi rõ, bạn xem mô tả trên thẻ hoặc hỏi chủ nhà.',
+
   // --- quick-reply option labels ---
   opt_still_right: 'Vẫn đúng',
   opt_remove_criterion: 'Bỏ tiêu chí này',
