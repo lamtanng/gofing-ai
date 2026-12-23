@@ -27,3 +27,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 18 | HTTP API, export, công cụ giám khảo | ✅ Xong | `npx vitest run server/src/http` → 16/16 | [task-18](task-18-http-api.md) |
 | 22 | Docker + kiểm tra cổng loại | ✅ Xong | clone sạch → build+up 24s; `scripts/gate-check.sh` 4/4 OK | [task-22](task-22-docker.md) |
 | 23 | ARCHITECTURE, DECISIONS, README | ✅ Xong | docs khớp code; token log ước lượng 2 calls 612/244 | [task-23](task-23-docs.md) |
+| — | 50 hành trình người dùng với model thật | ⚠️ 10/50 đạt, 0 vi phạm cổng loại | `node --import tsx scripts/journeys/run.ts` (cần LLM_BASE_URL, LLM_MODEL, LLM_API_KEY) | [journeys](journeys-real-model.md) |
