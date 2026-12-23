@@ -2,15 +2,17 @@
  * Sentences with the reading a reasonable person would give them, for measuring the model's labelling (run.ts).
  * Test data only (sample facts are allowed here, not in server/web code). "dev": seen while fixing the app (journeys,
  * hand tests); "new": written for this set and never used to change code or prompt — keep it that way.
+ * The "shortcut" label is the opposite of all others: short sentences the shortcut step answers without the model. They
+ * tell whether the model reads them just as well, i.e. whether that step can be switched off (DISABLED_STEPS=shortcuts).
  */
 import type { Case, Ctx, Want } from './grade';
 
 /** Three listings on screen after a search. */
 const LIST: Ctx = { list: 3, brief: 'areas=Phú Nhuận(c); budget_max=13tr(c); br=2(c)' };
 /** …and the user has just opened the second one. */
-const OPEN: Ctx = { ...LIST, recent: ['căn thứ 2 đi'] };
+const OPEN: Ctx = { ...LIST, focus: 2, recent: ['căn thứ 2 đi'] };
 /** …and a booking card for Saturday is waiting. */
-const BOOKING: Ctx = { ...LIST, booking: true, brief: `${LIST.brief}; date=2026-12-19(c)`, recent: ['đặt lịch căn 2 thứ 7 nha'] };
+const BOOKING: Ctx = { ...LIST, focus: 2, booking: true, brief: `${LIST.brief}; date=2026-12-19(c)`, recent: ['đặt lịch căn 2 thứ 7 nha'] };
 /** …and a place to measure from is already known. */
 const PLACED: Ctx = { ...LIST, brief: `${LIST.brief}; landmark=P01(c)` };
 
@@ -111,6 +113,16 @@ export const CASES: Case[] = [
   dev('pet', 2, 'nhà có nuôi chó, tìm căn Gò Vấp', { keys: ['pet', 'areas'], values: { pet: 'dog', areas: ['Gò Vấp'] } }),
   fresh('pet', 1, 'mình có 2 bé cún, cần chỗ cho nuôi', { keys: ['pet'], values: { pet: 'dog' } }),
   fresh('pet', 2, 'nhà không nuôi thú cưng gì hết', { keys: ['pet'], values: { pet: 'none' } }),
+
+  // ---- shortcut: what the shortcut step reads today, given to the model instead ----
+  dev('shortcut', 1, 'căn thứ 2 đi', { intent: ['select'], refs: [1], noGoals: ['search', 'book'] }, LIST),
+  dev('shortcut', 2, 'Có căn nào mới không?', { intent: ['new_listings'], noKeys: ['areas'] }, LIST),
+  dev('shortcut', 3, 'giá dưới 13tr', { intent: ['refine', 'edit_brief', 'search'], keys: ['budget_max_vnd'], noGoals: ['book'], values: { budget_max_vnd: 13e6 } }, LIST),
+  fresh('shortcut', 1, 'căn 3 nha', { intent: ['select'], refs: [2], noGoals: ['search', 'book'] }, LIST),
+  fresh('shortcut', 2, 'lấy căn đầu tiên', { intent: ['select'], refs: [0], noGoals: ['search'] }, LIST),
+  fresh('shortcut', 3, 'có tin mới chưa bạn', { intent: ['new_listings'] }, LIST),
+  fresh('shortcut', 4, '2 phòng ngủ thôi', { intent: ['refine', 'edit_brief', 'search'], keys: ['bedrooms'], noGoals: ['book'], values: { bedrooms: 2 } }, LIST),
+  fresh('shortcut', 5, 'ngân sách 9tr', { intent: ['refine', 'edit_brief', 'search'], keys: ['budget_max_vnd'], values: { budget_max_vnd: 9e6 } }, LIST),
 
   // ---- not_booking: a booking is mentioned but not asked for ----
   dev('not_booking', 1, 'mình đã đặt lịch căn nào chưa', { noGoals: ['book', 'search'], noKeys: ['viewing_date'] }, LIST),
