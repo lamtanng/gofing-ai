@@ -20,6 +20,8 @@ export const CallSchema = z.object({
 
 export type LlmCallRecord = z.infer<typeof CallSchema> & {
   run_id: string; task_id: string; model: string; status: 'ok' | 'error';
+  /** why a failed call failed: a code (http_429, timeout, bad_response), never the provider's text */
+  error_code?: string;
 };
 
 export const ExportLogSchema = z.object({

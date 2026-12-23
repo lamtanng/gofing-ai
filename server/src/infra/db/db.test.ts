@@ -39,3 +39,7 @@ test('wipe empties every table, keeping only the named app_state keys', () => {
   expect(db.prepare(`SELECT key FROM app_state`).all()).toEqual([{ key: 'clock' }]);
   for (const t of ALL_TABLES.filter((t) => t !== 'app_state')) expect((db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as any).n).toBe(0);
 });
+test('a database created before error codes were logged still opens and logs them', () => {
+  const db = openDb(':memory:'); db.exec('DROP TABLE llm_call_errors'); openDb(':memory:', db);
+  expect(db.prepare('SELECT COUNT(*) n FROM llm_call_errors').get()).toEqual({ n: 0 });
+});

@@ -99,7 +99,7 @@ export function PlanLog() {
             {calls.map((c) => (
               <tr key={c.call_id}>
                 <td>{c.task_id}</td><td>{c.turn}</td><td>{c.agent}</td>
-                <td>{c.purpose}{c.status === 'error' && <span className="text-red-700"> (lỗi)</span>}</td>
+                <td>{c.purpose}{c.status === 'error' && <span className="text-red-700"> (lỗi{c.error_code ? ` ${c.error_code}` : ''})</span>}</td>
                 <td>{c.input_tokens}</td><td>{c.cached_input_tokens}</td><td>{c.output_tokens}</td>
                 <td>{c.usage_source}</td><td>{c.retry_of ?? '—'}</td><td>{c.latency_ms} ms</td>
               </tr>
