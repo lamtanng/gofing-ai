@@ -4,6 +4,9 @@ import { vnParts } from '@gofind/shared/normalize/date';
 /** Key of a booked slot, as held in the `booked` set: the slot string exactly as in `viewing_slots`. */
 export const bookingKey = (listingId: string, slot: string) => `${listingId}|${slot}`;
 
+/** Only an active listing can be viewed or written about. */
+export const isForRent = (l: Listing) => l.status.trim().toLowerCase() === 'active';
+
 const pad = (n: number) => String(n).padStart(2, '0');
 function vnDate(t: number): string {
   const p = vnParts(new Date(t));
@@ -15,6 +18,7 @@ function vnDate(t: number): string {
  * when given. Chronological, without duplicates; unparseable slot strings are ignored.
  */
 export function availableSlots(l: Listing, date: string | null, now: Date, booked: Set<string>): string[] {
+  if (!isForRent(l)) return [];
   const seen = new Set<string>();
   const out: { slot: string; t: number }[] = [];
   for (const slot of l.viewing_slots) {
