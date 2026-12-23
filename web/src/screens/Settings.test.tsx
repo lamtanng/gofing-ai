@@ -63,3 +63,21 @@ test('shows the Ollama hint', () => {
   renderWithApi(<Settings />, mockApi());
   expect(screen.getByText('http://host.docker.internal:11434/v1')).toBeTruthy();
 });
+
+test('"Kiểm tra kết nối" with a filled, unsaved form saves first, then tests', async () => {
+  const api = mockApi({ getLlmSettings: () => ({ hasKey: false, baseUrl: '', model: '', apiKeyMasked: '' }) });
+  renderWithApi(<Settings />, api);
+  change('Base URL', 'http://localhost:20128/v1'); change('Model', 'm'); change('API key', KEY);
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra kết nối' }));
+  await waitFor(() => expect(api.testLlm).toHaveBeenCalled());
+  expect(api.saveLlmSettings).toHaveBeenCalledWith({ baseUrl: 'http://localhost:20128/v1', model: 'm', apiKey: KEY });
+  expect(api.saveLlmSettings.mock.invocationCallOrder[0]).toBeLessThan(api.testLlm.mock.invocationCallOrder[0]);
+  expect(keyInput().value).toBe('');
+});
+
+test('no saved config → a plain instruction instead of "no_config"', async () => {
+  const api = mockApi({ testLlm: () => ({ ok: false, error: 'no_config' }) });
+  renderWithApi(<Settings />, api);
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra kết nối' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Chưa có cấu hình: điền Base URL, Model, API key rồi bấm Lưu.');
+});

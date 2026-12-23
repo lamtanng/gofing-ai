@@ -72,12 +72,19 @@ export function Settings() {
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-sm">
         <span>Key hiện tại:</span>
         {settings.data?.hasKey ? <code>{settings.data.apiKeyMasked}</code> : <span className="text-slate-500">chưa có (chế độ mock)</span>}
-        <button className="btn" disabled={busy} onClick={() => run(async () => {
-          const r = await api.testLlm();
-          return r.ok
-            ? { error: false, text: `Kết nối được.${r.message ? ` ${r.message}` : ''}` }
-            : { error: true, text: `Không kết nối được: ${r.error ?? r.message ?? 'lỗi không rõ'}` };
-        })}>Kiểm tra kết nối</button>
+        <button className="btn" disabled={busy} onClick={() => {
+          // A filled form that was not saved yet is saved first: testing the old (or no) config would mislead.
+          const key = apiKey.trim();
+          const unsaved = key && url.trim() && modelName.trim();
+          if (unsaved) setApiKey('');
+          void run(async () => {
+            if (unsaved) await api.saveLlmSettings({ baseUrl: url.trim(), model: modelName.trim(), apiKey: key });
+            const r = await api.testLlm();
+            if (r.ok) return { error: false, text: `Kết nối được.${r.message ? ` ${r.message}` : ''}` };
+            if (r.error === 'no_config') return { error: true, text: 'Chưa có cấu hình: điền Base URL, Model, API key rồi bấm Lưu.' };
+            return { error: true, text: `Không kết nối được: ${r.error ?? r.message ?? 'lỗi không rõ'}` };
+          }, key || undefined);
+        }}>Kiểm tra kết nối</button>
         <button className="btn" disabled={busy || !settings.data?.hasKey}
           onClick={() => run(async () => { await api.deleteLlmSettings(); return { error: false, text: 'Đã xoá key.' }; })}>Xoá key</button>
       </div>
