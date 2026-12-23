@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ExecuteFailure } from '@gofind/shared/contracts';
+import type { ExecuteFailure, ExecuteResponse } from '@gofind/shared/contracts';
 import type { FastifyInstance } from 'fastify';
 import { scrubPii } from '../../core/privacy/pii';
 import { availableSlots } from '../../core/search/slots';
@@ -45,7 +45,10 @@ export function confirmationRoutes(app: FastifyInstance, c: Ctx) {
   app.post<{ Params: { id: string } }>('/api/confirmations/:id/execute', async (req, reply) => {
     const { token } = ExecBody.parse(req.body ?? {});
     const r = c.gate.execute(req.params.id, token);
-    if (r.ok) return r;
+    if (r.ok) {
+      const card = c.gate.get(req.params.id);
+      return { ok: true, result: r.result, blocks: card ? c.orchestrator.confirmed(card) : [] } satisfies ExecuteResponse;
+    }
     return reply.code(STATUS[r.reason] ?? 409).send(r);
   });
 }
