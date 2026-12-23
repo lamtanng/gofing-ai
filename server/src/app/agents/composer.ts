@@ -1,19 +1,11 @@
 import { ComposerOutputSchema, type ComposerCard, type ComposerInput, type ComposerOutput, type ListingView } from '@gofind/shared/contracts';
 import { formatVnd } from '@gofind/shared/normalize/money';
 import { fold } from '@gofind/shared/normalize/text';
+import { COPY, fill } from '../../core/reply/copy';
 import { extractJson } from './extractJson';
 import { COMPOSER_SYSTEM, MAX_TOKENS, wrapData } from './prompts';
 import { idsOf, type LlmLike } from './types';
 
-/** Fixed template copy (to be moved into core/reply/copy.ts when that module lands). */
-export const COMPOSER_COPY = {
-  stalePrice: 'Giá có thể đã thay đổi',
-  best: (id: string) => `Đề xuất: ${id}.`,
-  greeting: (name: string) => `Chào ${name || 'anh/chị'},`,
-  intro: (id: string) => `em thấy tin ${id} và muốn hẹn xem nhà lúc {{slot}}.`,
-  askLead: 'Cho em hỏi thêm:',
-  thanks: 'Cảm ơn anh/chị!',
-};
 
 const SLOT = '{{slot}}';
 
@@ -52,14 +44,14 @@ export function validateComposer(o: ComposerOutput, i: ComposerInput): boolean {
 export function templateComposer(i: ComposerInput): ComposerOutput {
   const line = (c: ComposerCard) => {
     const parts = [`${formatVnd(Math.round(c.price_tr * 1e6))}`, `${c.br}PN`, `${c.m2} m²`];
-    if (c.km !== undefined) parts.push(`cách mốc ${String(c.km).replace('.', ',')} km`);
+    if (c.km !== undefined) parts.push(fill(COPY.composer_distance, { km: String(c.km).replace('.', ',') }));
     if (c.feat.length) parts.push(c.feat.slice(0, 3).join(', '));
-    return `${c.id} (${c.area}): ${parts.join(', ')}${c.stale ? `. ${COMPOSER_COPY.stalePrice}` : ''}.`;
+    return `${c.id} (${c.area}): ${parts.join(', ')}${c.stale ? `. ${COPY.label_stale_price}` : ''}.`;
   };
-  let compare = [...i.top.map(line), COMPOSER_COPY.best(i.best)].join('\n');
-  if (compare.length > 600) compare = [...i.top.map((c) => `${c.id}: ${formatVnd(Math.round(c.price_tr * 1e6))}, ${c.br}PN`), COMPOSER_COPY.best(i.best)].join('\n').slice(0, 600);
-  const ask = i.ask.length ? ` ${COMPOSER_COPY.askLead} ${i.ask.join(', ')}.` : '';
-  const message = `${COMPOSER_COPY.greeting(sanitizeField(i.owner_name))} ${COMPOSER_COPY.intro(i.best)}${ask} ${COMPOSER_COPY.thanks}`.slice(0, 400);
+  let compare = [...i.top.map(line), fill(COPY.composer_best, { id: i.best })].join('\n');
+  if (compare.length > 600) compare = [...i.top.map((c) => `${c.id}: ${formatVnd(Math.round(c.price_tr * 1e6))}, ${c.br}PN`), fill(COPY.composer_best, { id: i.best })].join('\n').slice(0, 600);
+  const ask = i.ask.length ? ` ${COPY.composer_ask_lead} ${i.ask.join(', ')}.` : '';
+  const message = `${fill(COPY.composer_greeting, { name: sanitizeField(i.owner_name) || COPY.composer_greeting_default })} ${fill(COPY.composer_intro, { id: i.best })}${ask} ${COPY.composer_thanks}`.slice(0, 400);
   return { compare, message };
 }
 

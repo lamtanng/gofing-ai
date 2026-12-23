@@ -24,6 +24,15 @@ export const COPY = {
   vague_generic: 'Bạn nói "{raw}" — cụ thể là thế nào?',
   stale_confirm: 'Tiêu chí "{label}" bạn chốt từ {date} — vẫn đúng chứ?',
 
+  // --- composer template fallback (Task 14); {{slot}} is the booking placeholder, never filled here ---
+  composer_best: 'Đề xuất: {id}.',
+  composer_greeting: 'Chào {name},',
+  composer_greeting_default: 'anh/chị',
+  composer_intro: 'em thấy tin {id} và muốn hẹn xem nhà lúc {{slot}}.',
+  composer_ask_lead: 'Cho em hỏi thêm:',
+  composer_thanks: 'Cảm ơn anh/chị!',
+  composer_distance: 'cách mốc {km} km',
+
   // --- quick-reply option labels ---
   opt_still_right: 'Vẫn đúng',
   opt_remove_criterion: 'Bỏ tiêu chí này',
