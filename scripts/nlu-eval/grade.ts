@@ -38,6 +38,7 @@ export function grade(want: Want, nlu: NluOutput, values?: Record<string, unknow
   const miss: string[] = [];
   if (want.intent && !want.intent.includes(nlu.intent)) miss.push(`nhãn ${nlu.intent}, cần ${want.intent.join('|')}`);
   const types = new Set(nlu.goals.map((g) => g.split(':')[0]));
+  if (nlu.intent === 'ask_distance') types.add('distance'); // the label alone makes the app measure
   for (const g of want.goals ?? []) if (!types.has(g)) miss.push(`thiếu việc ${g}`);
   for (const g of want.noGoals ?? []) if (types.has(g)) miss.push(`thừa việc ${g}`);
   const inPatch = new Set<string>(nlu.patch.map((p) => p.key));

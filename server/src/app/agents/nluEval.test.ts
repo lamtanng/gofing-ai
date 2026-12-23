@@ -47,3 +47,11 @@ test('only the "shortcut" cases are messages the app answers without the model',
 test('a case that says a listing is open says which one, and it is on the list', () => {
   for (const c of CASES) if (c.ctx?.focus !== undefined) { expect(c.ctx.focus, c.id).toBeGreaterThanOrEqual(1); expect(c.ctx.focus, c.id).toBeLessThanOrEqual(c.ctx.list ?? 0); }
 });
+test('the ask_distance label counts as the distance goal: the app measures either way', () => {
+  expect(grade({ goals: ['distance'], place: 'ba chieu' }, out({ intent: 'ask_distance', places_raw: ['chợ Bà Chiểu'] }))).toEqual([]);
+  expect(grade({ goals: ['distance'] }, out({ intent: 'compare' }))).toEqual(['thiếu việc distance']);
+});
+test('questions about free viewing slots are measured as a label of their own', () => {
+  const slots = CASES.filter((c) => c.label === 'slots');
+  expect(slots.length).toBeGreaterThanOrEqual(4); for (const c of slots) expect(c.want.intent, c.id).toContain('ask_slots');
+});

@@ -122,6 +122,12 @@ export const CASES: Case[] = [
   fresh('status', 2, 'tin nhắn gửi cho chủ nhà chưa vậy', { intent: ['ask_status'], noGoals: ['search', 'draft_message'] }, BOOKED),
   fresh('status', 3, 'vậy là hẹn được rồi đúng không', { intent: ['ask_status'], noGoals: ['search'] }, BOOKING),
 
+  // ---- slots: is a day or an hour free for a viewing (not: is my booking done) ----
+  dev('slots', 1, 'CN còn lịch k?', { intent: ['ask_slots'], keys: ['viewing_date'], noGoals: ['search'] }, OPEN),
+  fresh('slots', 1, 'căn này thứ 3 tuần sau còn trống giờ nào', { intent: ['ask_slots'], keys: ['viewing_date'], noGoals: ['search'] }, OPEN),
+  fresh('slots', 2, 'căn đó có xem được buổi tối không', { intent: ['ask_slots'], noGoals: ['search'], noKeys: ['areas'] }, OPEN),
+  fresh('slots', 3, 'ngày mai chủ nhà rảnh lúc nào vậy', { intent: ['ask_slots'], keys: ['viewing_date'], noGoals: ['search'] }, OPEN),
+
   // ---- shortcut: what the shortcut step reads today, given to the model instead ----
   dev('shortcut', 1, 'căn thứ 2 đi', { intent: ['select'], refs: [1], noGoals: ['search', 'book'] }, LIST),
   dev('shortcut', 2, 'Có căn nào mới không?', { intent: ['new_listings'], noKeys: ['areas'] }, LIST),
