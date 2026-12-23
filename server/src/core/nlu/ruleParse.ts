@@ -1,6 +1,6 @@
 import type { BriefKey, NluOutput } from '@gofind/shared/contracts';
 import { parseMoney } from '@gofind/shared/normalize/money';
-import { resolveDateTime } from '@gofind/shared/normalize/date';
+import { mentionsMorning, resolveDateTime } from '@gofind/shared/normalize/date';
 import { findAreasInText } from '../geo/area';
 import { canonicalText, foldSameLength } from './spans';
 import { householdRooms } from './household';
@@ -18,7 +18,7 @@ const BEDROOMS = /(?<![\w.,])(?:(\d{1,2})|(mot|hai|ba|bon|nam))\s*(?:phong ngu|p
 const PET = /\b(?:khong nuoi (?:thu cung|pet|cho|meo)|nuoi\s+(?:duoc\s+)?(?:con\s+)?((?:cho|meo|cun|thu cung|pet)(?:\s+(?:va|voi|,)\s*(?:cho|meo))?)|co\s+(?:nuoi\s+)?(?:con\s+|1 con\s+|mot con\s+)?((?:cho|meo)(?:\s+(?:va|voi)\s+(?:cho|meo))?))\b/;
 const DATE = /(?<!(?:can|cai|tin|so)\s)\b(?:(?:thu\s*(?:[2-7]|hai|ba|tu|nam|sau|bay)|t[2-7]|chu nhat|cn)(?:\s+(?:nay|tuan sau|tuan toi))?|cuoi tuan(?:\s+nay)?|hom nay|ngay mai|ngay kia|mai|\d{1,2}\/\d{1,2}(?:\/\d{4})?)(?![a-z\d\/])/;
 const CLOCK = /(?<![\w.,])\d{1,2}\s*(?:h|g|gio)\s*(?:\d{2})?(?:\s+(?:sang|trua|chieu|toi))?(?![a-z\d])/;
-const PART_OF_DAY = /\b(?:buoi\s+)?(?:sang|trua|chieu)\b/;
+const PART_OF_DAY = /\b(?:buoi\s+)?(?:sang|trua|chieu)\b/g;
 const REF = /\b(?:can|cai|tin)\s+(?:thu|so)\s+(\d{1,2}|nhat|hai|ba|tu|nam)\b/g;
 // Bare 'căn 2' (digits only), unless it is a size/price/count ('căn 2 phòng ngủ', 'căn 2pn'); checked on the accented text
 // so 'cần 3 căn' (need 3 flats) is not read as 'căn 3'.
@@ -90,9 +90,11 @@ export function ruleParse(text: string): NluOutput {
   const clock = CLOCK.exec(f);
   if (clock) add('viewing_time', cut({ start: clock.index, end: clock.index + clock[0].length }));
   else {
-    const pod = PART_OF_DAY.exec(f);
+    // "đổi sang thứ 3" is not a morning; when an accented "sáng" exists, only that one counts.
+    const morning = (m: RegExpMatchArray) => mentionsMorning(orig) && (!/sáng/i.test(orig) || /sáng/i.test(cut({ start: m.index!, end: m.index! + m[0].length })));
+    const pod = [...f.matchAll(PART_OF_DAY)].find((m) => !/sang/.test(m[0]) || morning(m));
     const evening = /(?:buổi\s+)?tối(?!\s*(?:đa|thiểu))/i.exec(orig);
-    if (pod) add('viewing_time', cut({ start: pod.index, end: pod.index + pod[0].length }));
+    if (pod) add('viewing_time', cut({ start: pod.index!, end: pod.index! + pod[0].length }));
     else if (evening) add('viewing_time', evening[0]);
   }
 

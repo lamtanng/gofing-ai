@@ -91,3 +91,7 @@ test('"ở gần X quận N": the district is part of the place, not a search ar
   expect(ruleParse('ở Gò Vấp gần chợ quận 3').patch.find((p) => p.key === 'areas')?.raw).toBe('Gò Vấp');
   expect(ruleParse('gần cầu Thị Nghè').places_raw).toEqual(['cầu Thị Nghè']);
 });
+test('"đổi sang thứ 3" adds no morning; "sáng thứ 3" does', () => {
+  const time = (t: string) => ruleParse(t).patch.find((p) => p.key === 'viewing_time')?.raw;
+  expect(time('à đổi sang thứ 3 nha')).toBeUndefined(); expect(time('đổi sang sáng thứ 3')).toBe('sáng'); expect(time('sang thu 3 di xem nha')).toBe('sang');
+});
