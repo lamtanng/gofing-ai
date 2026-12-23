@@ -2,7 +2,7 @@
 
 Prototype trợ lý AI tìm nhà thuê. Tài liệu này mô tả hệ thống **như đã code**. Căn cứ thiết kế là `_specs/06-design.md`; chỗ code khác thiết kế được ghi rõ và giải thích trong [DECISIONS.md](DECISIONS.md).
 
-> Đã đối chiếu với code sau Task 17, 18, 22. Nhật ký token trong [Phụ lục B](#nhật-ký-token-thật) là **ước lượng** (chưa có provider thật trên máy dựng); cách lấy số đo thật ghi ngay trong phụ lục.
+> Đã đối chiếu với code sau Task 17, 18, 22. Nhật ký token trong [Phụ lục B](#nhật-ký-token-thật) là **ước lượng** (chưa đo với nhà cung cấp thật); cách lấy số đo thật ghi ngay trong phụ lục.
 
 **Mục lục**
 
@@ -20,7 +20,7 @@ Prototype trợ lý AI tìm nhà thuê. Tài liệu này mô tả hệ thống *
 12. [Dữ liệu (SQLite) và API](#12-dữ-liệu-sqlite-và-api)
 13. [Kiểm thử](#13-kiểm-thử)
 - [Phụ lục A: JSON plan thật cho nhiệm vụ mẫu](#phụ-lục-a-json-plan-thật-cho-nhiệm-vụ-mẫu)
-- [Phụ lục B: Nhật ký token thật](#nhật-ký-token-thật)
+- [Phụ lục B: Nhật ký token (ước lượng)](#nhật-ký-token-thật)
 
 ---
 
@@ -532,7 +532,7 @@ Màu vàng: nút gọi model (tốn token). Màu đỏ: nút `gate` (`needs_conf
 
 ### 8.5 Chênh lệch với JSON minh hoạ của thiết kế
 
-Design §8.4 ghi `total_budget` ước lượng `2600/800/3/30000`. Code sinh `1920/780/2/25680` vì áp đúng công thức "tổng subtask + 20% dự phòng" (test của plan chốt số này). `model_calls = 2` là số lần gọi theo kế hoạch; retry (tối đa 1 lần cho mỗi nút model) được bù bằng phần dự phòng token. Câu chữ `goal` được viết chung chung (không có "quận 1", "thứ 7") để không hard-code dữ kiện mẫu. Xem DECISIONS.md, mục rulings Task 12.
+Design §8.4 ghi `total_budget` ước lượng `2600/800/3/30000`. Code sinh `1920/780/2/25680` vì áp đúng công thức "tổng subtask + 20% dự phòng" (test của plan chốt số này). `model_calls = 2` là số lần gọi theo kế hoạch; retry (tối đa 1 lần cho mỗi nút model) được bù bằng phần dự phòng token. Câu chữ `goal` được viết chung chung (không có "quận 1", "thứ 7") để không hard-code dữ kiện mẫu. Xem `_specs/09-decision-log.md`, mục 5s Task 12.
 
 ---
 
@@ -720,7 +720,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **74 file, 954 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **76 file, 1.002 test pass**, `npm run typecheck` sạch.
 
 Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (85 câu có đáp án, gửi kèm `state` như app, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"; nhãn `shortcut` là 8 câu ngắn mà bước đường tắt đang đọc, để biết model đọc chúng tốt tới đâu). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật.
 
@@ -1318,7 +1318,7 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 ## Nhật ký token thật
 
-> **Đây là số ước lượng, không phải số đo của provider.** Máy dựng không có provider nào (không key, không Ollama), nên số dưới đây lấy từ `npx tsx scripts/estimate-token-log.ts`: app chạy trọn nhiệm vụ mẫu, `llm.call` gửi prompt thật tới một provider giả (trả lời như mock mode, **không** trả `usage`), nên mọi lần gọi được ghi `usage_source: "estimated"` (ký tự / 3.5) từ chính prompt đã gửi. File đầy đủ: [`docs/sample-token-log.estimated.json`](docs/sample-token-log.estimated.json). Tokenizer thật với tiếng Việt có dấu thường cho số **cao hơn**.
+> **Đây là số ước lượng, không phải số đo của provider.** Chưa đo được với một nhà cung cấp gọi thẳng (gateway dùng để thử cộng thêm khoảng 2.000 token mỗi lần gọi), nên số dưới đây lấy từ `npx tsx scripts/estimate-token-log.ts`: app chạy trọn nhiệm vụ mẫu, `llm.call` gửi prompt thật tới một provider giả (trả lời như mock mode, **không** trả `usage`), nên mọi lần gọi được ghi `usage_source: "estimated"` (ký tự / 3.5) từ chính prompt đã gửi. File đầy đủ: [`docs/sample-token-log.estimated.json`](docs/sample-token-log.estimated.json). Tokenizer thật với tiếng Việt có dấu thường cho số **cao hơn**.
 >
 > Lấy số đo thật:
 > 1. Chạy `docker compose up --build`, mở Cài đặt, nhập base URL `http://host.docker.internal:11434/v1`, model `qwen2.5:3b` (hoặc model nhỏ tương đương), key là chuỗi bất kỳ; bấm Kiểm tra kết nối.
