@@ -7,20 +7,25 @@ export const INTENTS = [
 ] as const;
 
 /**
- * The model's own reading of a span: district names (areas), VND (budget) or cat|dog|both|none (pet). Only a proposal — code checks it.
+ * The model's own reading of a span: district names (areas) or cat|dog|both|none (pet). Only a proposal — code checks it.
  * A malformed value is dropped instead of rejecting (and re-asking for) the whole output.
  */
-const PatchValueSchema = z.union([z.number(), z.array(z.string().max(40)).max(10), z.enum(['cat', 'dog', 'both', 'none'])]).optional().catch(undefined);
+const PatchValueSchema = z.union([z.array(z.string().max(40)).max(10), z.enum(['cat', 'dog', 'both', 'none'])]).optional().catch(undefined);
 
-/** Model output for understanding a free-form message. `raw` is the user's own words; code normalizes it. */
+/**
+ * Model output for understanding a free-form message. `raw` is the user's own words; code normalizes it.
+ * Lists the model leaves out are empty: asking again would cost a whole second call for nothing. Only `intent` is required.
+ */
 export const NluOutputSchema = z.object({
   intent: z.enum(INTENTS),
   /** 'type[:arg]': search | rank:N | distance:landmark | book:best|ref:N|id:Lxxx | draft_message:<target> | compare */
-  goals: z.array(z.string().max(40)).max(10),
-  patch: z.array(z.object({ key: BriefKeySchema, raw: z.string().max(120), value: PatchValueSchema, mode: z.enum(['explicit', 'inferred']) })).max(12),
-  refs: z.array(z.object({ raw: z.string().max(60), index: z.number().int().nonnegative().optional() })).max(5),
-  places_raw: z.array(z.string().max(60)).max(5),
-  vague: z.array(z.object({ key: z.string().max(40), raw: z.string().max(60) })).max(5),
+  goals: z.array(z.string().max(40)).max(10).default([]),
+  patch: z.array(z.object({ key: BriefKeySchema, raw: z.string().max(120), value: PatchValueSchema,
+    /** The same amount, day or hour said in digits ("ba bữa nữa" → "3 ngày nữa"), when the words are hard to read. Code computes the value from it. */
+    plain: z.string().max(60).optional().catch(undefined), mode: z.enum(['explicit', 'inferred']).catch('explicit') })).max(12).default([]),
+  refs: z.array(z.object({ raw: z.string().max(60), index: z.number().int().nonnegative().optional().catch(undefined) })).max(5).default([]),
+  places_raw: z.array(z.string().max(60)).max(5).default([]),
+  vague: z.array(z.object({ key: z.string().max(40), raw: z.string().max(60) })).max(5).default([]),
   /** Districts the user does not want ("trừ Quận 7"). Only a proposal: code keeps the ones the message names. */
   exclude_areas: z.array(z.string().max(40)).max(10).optional().catch(undefined),
   /** 1-based number of the pending question's option the user chose. Only a proposal: code checks it is on the list. */
