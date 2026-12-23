@@ -771,7 +771,7 @@ test('the model is not told about a screen when nothing is on it', async () => {
 test('the model is told how many listings are shown, which one is open and which viewing waits', async () => {
   const n = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).length;
   await withNlu({ intent: 'smalltalk' }).handleTurn({ text: FREE });
-  expect(stateSeen()).toEqual({ list: n });
+  expect(stateSeen()).toEqual({ list: n, owners: expect.any(Array) });
   const booked = await o.handleTurn({ text: 'đặt lịch căn 2 thứ 7 nha' });
   expect(cardsOf(booked.blocks).some((c: any) => c.action === 'book_viewing')).toBe(true);
   await withNlu({ intent: 'smalltalk' }).handleTurn({ text: FREE + ' nữa' });
@@ -1105,4 +1105,59 @@ test('asking which slots are free books nothing and keeps the waiting card; pick
   const picked = await o.handleTurn({ quick_reply: { question_id: q.id, value: other } });
   expect(cardsOf(picked.blocks).find((c: any) => c.action === 'book_viewing')!.params).toMatchObject({ listing_id: book.params.listing_id, slot: other });
   expect(gate.get(book.id)!.status).not.toBe('pending');
+});
+
+// ---- a listing named by its owner, and a question asked of the whole list ----
+test('the model is told the owners of the listings shown, in the order shown, and nothing else about them', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks);
+  await withNlu({ intent: 'smalltalk' }).handleTurn({ text: 'căn của a Phúc có cho nuôi pet k' });
+  const state = JSON.parse(modelSaw.reqs[0].user.replace(/^<data>|<\/data>$/g, '')).state;
+  expect(state.owners).toEqual(shown.map((l: any) => l.contact.name.replace(/\s*\(.*?\)/g, '').trim()));
+  expect(modelSaw.reqs[0].user).not.toMatch(/0\d{2}[\d*]{4,}|\+84/); for (const l of shown) expect(modelSaw.reqs[0].user).not.toContain(l.title);
+});
+test('a listing the model points at by its owner is answered directly', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks);
+  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 2pn của a Phúc', index: 2 }] }).handleTurn({ text: 'căn 2pn của a Phúc có cho nuôi pet k' });
+  expect(textOf(r.blocks).startsWith(`${shown[2].id}: `)).toBe(true); expect(questionOf(r.blocks)).toBeUndefined();
+});
+const PETS = /cho nuôi|không nhận thú cưng|chưa rõ chính sách thú cưng/;
+test('"căn nào cho nuôi thú cưng nữa?" is answered for every listing shown, not for the one that is open', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await o.handleTurn({ text: 'căn thứ 2' });
+  for (const goals of [['list'], []]) { // the model says so, or only the words do
+    const r = await withNlu({ intent: 'ask_listing_info', goals }).handleTurn({ text: 'căn nào cho nuôi thú cưng nữa?' });
+    const t = textOf(r.blocks);
+    expect(t).toMatch(new RegExp(`^Trong ${shown.length} căn đang hiện: `)); expect(t).toMatch(PETS);
+    for (const id of shown) expect(t).toContain(id);
+    expect(cardsOf(r.blocks)).toEqual([]); expect(questionOf(r.blocks)).toBeUndefined();
+  }
+  expect(listingsOf((await o.handleTurn({ text: 'căn thứ 2' })).blocks)[0].id).toBe(shown[1]); // the list and its numbering are unchanged
+});
+test('a listing the message points at wins over a "list" goal the model adds', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await o.handleTurn({ text: 'căn thứ 2' });
+  const that = await withNlu({ intent: 'ask_listing_info', goals: ['list'], refs: [{ raw: 'căn đó' }] }).handleTurn({ text: 'căn đó cho nuôi mèo không' });
+  expect(textOf(that.blocks).startsWith(`${shown[1]}: `)).toBe(true);
+  const third = await withNlu({ intent: 'ask_listing_info', goals: ['list'], refs: [{ raw: 'căn 3', index: 2 }] }).handleTurn({ text: 'căn 3 cho nuôi mèo không' });
+  expect(textOf(third.blocks).startsWith(`${shown[2]}: `)).toBe(true);
+});
+test('two listings pointed at (same owner): the question is answered for both', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của anh Tuấn', index: 1 }, { raw: 'căn của anh Tuấn', index: 2 }] }).handleTurn({ text: 'căn của anh Tuấn có cho nuôi mèo không' });
+  const t = textOf(r.blocks);
+  expect(t).toMatch(/^Trong 2 căn/); expect(t).toContain(shown[1]); expect(t).toContain(shown[2]); expect(t).not.toContain(shown[0]);
+});
+test('asked "which listing?" twice: the answer still goes to the question first asked', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của a Phúc' }] }).handleTurn({ text: 'căn của a Phúc có cho nuôi pet k' });
+  const again = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 2pn của a Phúc' }] }).handleTurn({ text: 'căn 2pn của a Phúc á' });
+  const q = questionOf(again.blocks);
+  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: shown[0] } });
+  expect(textOf(r.blocks)).toMatch(new RegExp(`^${shown[0]}: (?:cho nuôi|không nhận thú cưng|chưa rõ chính sách thú cưng)[^,]*\\.$`));
+});
+test('asked "which listing?" twice with a new question in the second message: the new question is the one answered', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của a Phúc' }] }).handleTurn({ text: 'căn của a Phúc có cho nuôi pet k' });
+  const other = questionOf((await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của a Phúc' }] }).handleTurn({ text: 'căn của a Phúc có chỗ để xe không' })).blocks);
+  expect(textOf((await o.handleTurn({ quick_reply: { question_id: other.id, value: shown[0] } })).blocks)).toMatch(/chỗ để xe/);
 });

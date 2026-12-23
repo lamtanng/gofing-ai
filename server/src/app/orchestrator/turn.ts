@@ -21,7 +21,7 @@ import { buildPlan } from '../../core/planner/build';
 import { validatePlan } from '../../core/planner/validate';
 import { scrubPii } from '../../core/privacy/pii';
 import { COPY, CRITERION_LABEL, fill } from '../../core/reply/copy';
-import { listingAnswer } from '../../core/reply/listingInfo';
+import { hasTopic, listAnswer, listingAnswer } from '../../core/reply/listingInfo';
 import { renderBlocks, type TurnOutcome } from '../../core/reply/render';
 import { dedupeListings, type DedupeGroup } from '../../core/search/dedupe';
 import { filterListings, isStalePrice, type Candidate, type Relaxation } from '../../core/search/filter';
@@ -864,11 +864,20 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const action: Action = g.has('compare') ? 'compare' : g.has('draft_message') ? 'draft_message' : intent === 'ask_listing_info' ? 'ask_listing_info' : 'book';
       const which = target ?? (action === 'ask_listing_info' ? undefined : best);
       const need = firstUnmet(action, { list: results.length, listing: !!which });
-      if (need === 'list') needList(t, missingForSearch);
+      // "căn nào cho nuôi mèo?": a question asked of every listing shown, or of the several the message points at (two
+      // listings of one owner). One listing pointed at — by number, id, owner or "căn đó" — is answered alone, as before.
+      const pointed = [...new Set(nlu.refs.flatMap((r) => (r.index !== undefined && results[r.index] ? [results[r.index]] : [])))];
+      const wholeList = !nlu.refs.length && !t.unresolvedRefs.length && results.length > 1 && (g.has('list') || /\bcan nao\b|\b(?:nhung|may|cac) can\b/.test(fold(t.text)));
+      const many = action !== 'ask_listing_info' || t.named ? [] : pointed.length > 1 ? pointed : wholeList ? results : [];
+      const listText = many.length > 1 ? listAnswer(stillForRent(t, many).flatMap((id) => { const l = d.svc.byId(id); return l ? [viewOf(t, l)] : []; }), t.text, many !== results) : null;
+      if (listText) t.out.text = listText;
+      else if (need === 'list') needList(t, missingForSearch);
       else if (need === 'two_listings') t.out.text = fill(COPY.need_two, { n: results.length });
       else if (need === 'listing') {
         askWhich(t); // the answer goes on with what was asked, not always with a booking
-        if (action === 'ask_listing_info') t.resume = [INFO_GOAL + t.text]; else if (action === 'draft_message') t.resume = [DRAFT_GOAL];
+        // Asked "which listing?" a second time: the question first asked is still the one to answer, unless this message asks another.
+        const held = (t.session.pending_question as Pending | null)?.resume_goals?.find((x) => x.startsWith(INFO_GOAL));
+        if (action === 'ask_listing_info') t.resume = [held && !hasTopic(t.text) ? held : INFO_GOAL + t.text]; else if (action === 'draft_message') t.resume = [DRAFT_GOAL];
       } else if (action === 'compare') await compareFlow(t, nlu.refs.map((r) => r.index ?? -1));
       else if (action === 'draft_message') draftFlow(t, which);
       else if (action === 'ask_listing_info') infoFlow(t, which!, t.text);
@@ -883,7 +892,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const slot = d.gate.listPending().find((c) => c.action === 'book_viewing')?.params.slot;
     const focus = t.session.last_results.indexOf(t.session.focus_listing_id ?? '') + 1;
     const booked = upcoming(t).at(-1)?.slot;
-    return { list: t.session.last_results.length, ...(focus > 0 && { focus }), ...(typeof slot === 'string' && { card: slotLabel(slot) }), ...(booked && { booked: slotLabel(booked) }) };
+    const owners = t.session.last_results.map((id) => d.svc.byId(id)?.contact.name ?? '');
+    return { list: t.session.last_results.length, ...(focus > 0 && { focus }), ...(typeof slot === 'string' && { card: slotLabel(slot) }), ...(booked && { booked: slotLabel(booked) }), ...(owners.length && { owners }) };
   }
 
   /**
