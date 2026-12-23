@@ -104,3 +104,15 @@ Ghép mọi module thành một lượt chat, với ba yêu cầu bắt buộc c
 - **Import, reset, đổi model:** gọi `orchestrator.clearCache()`. Import ở chế độ `replace` gọi thêm `sessions.resetResultsAll()`, `briefs.clearSeenAll()` và huỷ các thẻ pending.
 - **`GET /api/log`:** `latest_plan_id = orchestrator.plans.latest(task_id)`.
 - **`GET /api/plans/:id`:** `plans.get(id)`.
+
+## Bổ sung sau khi hoàn thành (2026-12-23)
+- **Lỗi đã sửa:** khi chưa có danh sách căn, 8/11 nhãn `intent` chỉ trả về câu hỏi, không có câu trả lời ("bạn là ai" bị hỏi ngược khu vực). Giờ đủ 11 nhãn; test chạy qua toàn bộ `INTENTS`.
+- **File mới:** `server/src/core/reply/listingInfo.ts` (`listingAnswer(view, question)`), trả lời câu hỏi về một căn, 0 token.
+- **Căn đang nói tới:** căn được nêu → căn đang xem (`focus_listing_id`, chỉ khi còn trong danh sách) → căn duy nhất → hỏi căn nào.
+- **Đặt lịch không còn bị cụt:** thiếu ngày hoặc giờ thì hỏi kèm slot thật; trả lời bằng chữ ("thứ 7 này") thì tiếp tục đặt căn đó.
+- **`ruleParse` (Task 14):** "ở gần X quận N" là mốc, không phải khu vực; tên mốc dừng ở "thì".
+- **Rulings:**
+  - `goals` trống thì lấy theo nhãn. *Vì sao:* model hay quên `goals`. *Sai thì mất gì:* một câu trả lời lạc đề, không có hành động nào tự chạy.
+  - "Chưa có dữ liệu địa điểm" chuyển từ notice lên đầu câu trả lời. *Vì sao:* đó là điều user hỏi. *Sai thì mất gì:* mất màu cảnh báo.
+- **Test:** `npm test` → 730/730; `npm run typecheck` sạch.
+- **Hạn chế:** khi không có model, `ruleParse` không gắn được `smalltalk` và `ask_listing_info`, nên câu chào nhận câu trả lời của `unknown`. Chưa thử với model thật.
