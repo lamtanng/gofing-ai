@@ -36,7 +36,7 @@ export type ActionGateDeps = {
   db: Db;
   realNow: () => Date;
   actor: () => Viewer;
-  executors: { book_viewing: (p: BookParams) => unknown; send_message: (p: MessageParams) => unknown };
+  executors: { book_viewing: (p: BookParams, confirmation_id: string) => unknown; send_message: (p: MessageParams, confirmation_id: string) => unknown };
 };
 
 /**
@@ -140,7 +140,7 @@ export function createActionGate(deps: ActionGateDeps) {
       const a = row.action as 'book_viewing' | 'send_message';
       try {
         const result = tx(deps.db, () => {
-          const r = deps.executors[a](params);
+          const r = deps.executors[a](params, id);
           repo.update(id, { used_at: now(), status: 'used' });
           return r;
         });

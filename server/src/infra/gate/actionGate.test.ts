@@ -114,3 +114,14 @@ test('card exposes editable fields and options but options are not hashed', () =
   expect(c.options).toEqual({ slots: ['x', 'y'] });
   expect(g.execute(c.id, c.token).ok).toBe(true);
 });
+
+test('executor receives the confirmation id alongside the DB params', () => {
+  const seen: string[] = [];
+  const g = createActionGate({
+    db, realNow: () => real, actor: () => ({ role: 'renter', user_id: 'R1' }),
+    executors: { book_viewing: (_p, id) => (seen.push(id), 'B'), send_message: () => 'M' },
+  });
+  const c = g.create('book_viewing', { listing_id: 'L1', slot: '2026-12-19T09:00:00+07:00' });
+  g.execute(c.id, c.token);
+  expect(seen).toEqual([c.id]);
+});
