@@ -22,7 +22,7 @@
 
 ## Kiểm tra
 
-- 14 test mới; 10 fail trước khi sửa, 2 khoá hành vi cũ (căn model chỉ bằng số được trả lời thẳng; một căn được chỉ thì thắng goal `list`), 2 tách ra sau.
+- 14 test mới; 11 fail trước khi sửa, 2 khoá hành vi cũ pass sẵn (căn model chỉ bằng số được trả lời thẳng; một căn được chỉ thì thắng goal `list`), 1 tách ra từ test "hỏi lại hai lần".
 - `feat/prototype`: 76 file, 1.060 pass; typecheck sạch.
 - `MOCK=1`: 50 hành trình 18/50, 0 lỗi cổng loại (không đổi).
 - Phát lại các câu trong bảng với model giả trả vị trí căn theo tên chủ: ra đúng cột "Sau". Dữ liệu gửi model lúc đó: `"state":{"list":5,"owners":["Anh Tài","Anh Phúc","Anh Tuấn","Anh Khoa","Anh Tuấn"]}`.
