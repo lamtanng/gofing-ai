@@ -25,3 +25,13 @@ test('hash stable, secret-dependent, does not contain the number', () => {
   expect(phoneHash('0901234567', 's')).not.toBe(phoneHash('0901234567', 't'));
   expect(phoneHash('0901234567', 's')).not.toContain('0901234567');
 });
+
+// Final review: spellings that used to slip through.
+test.each(['090 - 123 - 4567', '84 901 234 567', '+84  901234567', '0901  234  567', '(84) 901 234 567'])(
+  'wider separators: %s', (raw) => expect(findPhones(`LH ${raw} nhé`)[0]?.normalized).toBe('0901234567'));
+test.each([['028 3822 1234', '02838221234'], ['(028) 3822-1234', '02838221234'], ['+84 28 3822 1234', '02838221234']])(
+  'landline %s', (raw, n) => expect(findPhones(`Bàn ${raw}.`)[0]?.normalized).toBe(n));
+test('landline masked in text', () => expect(maskPhonesInText('Gọi 028 3822 1234')).toBe('Gọi 028****234'));
+test('a mobile followed by another number is still found', () =>
+  expect(maskPhonesInText('LH 0901234567 2 phòng')).toBe('LH 090****567 2 phòng'));
+test.each(['Giá 8.400.000đ', '84 m2, 2 phòng', 'Giá 11 500 000 đ'])('still not a phone: %s', (t) => expect(findPhones(t)).toHaveLength(0));
