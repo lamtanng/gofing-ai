@@ -43,3 +43,13 @@ test('user text is truncated and recent capped before going to the model', async
   await runNlu(l, { text: 'a'.repeat(5000), briefSummary: '', recent: ['1', '2', '3', '4', '5'] });
   expect(l.reqs[0].user.length).toBeLessThan(1500); expect(l.reqs[0].user).not.toContain('"1"');
 });
+test('a pending question goes to the model with numbered options and its rule; without one nothing is added', async () => {
+  const l = llmReturning([validNluJson]);
+  await runNlu(l, { ...I, pending: { question: 'Dùng giá trị nào?', options: ['Gò Vấp', 'Quận 3 <b> 0901234567'] } });
+  const data = JSON.parse(l.reqs[0].user.replace(/^<data>|<\/data>$/g, ''));
+  expect(data.question).toBe('Dùng giá trị nào?'); expect(data.options[0]).toBe('1. Gò Vấp');
+  expect(data.options[1]).not.toMatch(/0901234567|</); // option labels can come from listing data
+  expect(l.reqs[0].system).toContain('"answer"');
+  const plain = llmReturning([validNluJson]); await runNlu(plain, I);
+  expect(plain.reqs[0].system).toBe(NLU_SYSTEM); expect(plain.reqs[0].user).not.toContain('options');
+});

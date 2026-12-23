@@ -1,25 +1,38 @@
 import { NluOutputSchema, type NluOutput } from '@gofind/shared/contracts';
 import { ruleParse } from '../../core/nlu/ruleParse';
+import { scrubPii } from '../../core/privacy/pii';
 import { extractJson } from './extractJson';
-import { MAX_TOKENS, NLU_SYSTEM, wrapData } from './prompts';
+import { MAX_TOKENS, NLU_ANSWER_RULE, NLU_SYSTEM, wrapData } from './prompts';
 import { idsOf, type LlmLike } from './types';
 
 const MAX_TEXT = 1000;
 const MAX_RECENT = 3;
+const MAX_OPTIONS = 8;
+/** Question and option texts can carry listing data (area names): no phones, no markup, cut short. */
+const clean = (s: string, max: number) => scrubPii(s).text.replace(/[<>]/g, '').slice(0, max);
+
+/** The question the assistant just asked, with its option labels in the order shown. */
+export type PendingChoice = { question: string; options: string[] };
 
 /**
  * Understand a free-form message with the model (raw spans only). Invalid JSON gets one retry
  * (max_tokens × 1.5, retry_of); still invalid, or a provider error → the rule parser. Text is already PII-scrubbed.
  */
 export async function runNlu(
-  llm: LlmLike, i: { text: string; briefSummary: string; recent: string[] },
+  llm: LlmLike, i: { text: string; briefSummary: string; recent: string[]; pending?: PendingChoice },
 ): Promise<{ output: NluOutput; source: 'model' | 'rule'; call_ids: string[] }> {
   const text = i.text.slice(0, MAX_TEXT);
-  const user = wrapData({ brief: i.briefSummary.slice(0, 300), recent: i.recent.slice(-MAX_RECENT).map((r) => r.slice(0, 120)), text });
+  const p = i.pending?.options.length ? i.pending : undefined;
+  const user = wrapData({
+    brief: i.briefSummary.slice(0, 300), recent: i.recent.slice(-MAX_RECENT).map((r) => r.slice(0, 120)),
+    ...(p && { question: clean(p.question, 160), options: p.options.slice(0, MAX_OPTIONS).map((o, n) => `${n + 1}. ${clean(o, 40)}`) }),
+    text,
+  });
+  const system = p ? NLU_SYSTEM + NLU_ANSWER_RULE : NLU_SYSTEM;
   const call_ids: string[] = [];
   let retry_of: string | undefined;
   for (const max_tokens of [MAX_TOKENS.nlu, Math.ceil(MAX_TOKENS.nlu * 1.5)]) {
-    const r = await llm.call({ agent: 'nlu', purpose: 'nlu', system: NLU_SYSTEM, user, max_tokens, json: true, retry_of });
+    const r = await llm.call({ agent: 'nlu', purpose: 'nlu', system, user, max_tokens, json: true, retry_of });
     call_ids.push(...idsOf(r));
     if (!r.ok) break;
     const parsed = NluOutputSchema.safeParse(extractJson(r.text));
