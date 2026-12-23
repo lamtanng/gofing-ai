@@ -31,3 +31,11 @@ test('empty lists and the mode may be left out; an intent is still required', ()
 test('ask_slots and ask_distance are intents of their own', () => {
   for (const intent of ['ask_slots', 'ask_distance']) expect(NluOutputSchema.safeParse({ intent }).success).toBe(true);
 });
+test('a reference says how the listing is pointed at; an unknown way is dropped without rejecting the output', () => {
+  const out = NluOutputSchema.parse({ intent: 'select', refs: [
+    { raw: 'căn này', by: 'current' }, { raw: 'căn 2', by: 'order', index: 1 }, { raw: 'căn của a Tài', by: 'owner', owner: 'Anh Tài' },
+    { raw: 'mấy căn này', by: 'all' }, { raw: 'căn 7.5 tr', by: 'other' }] });
+  expect(out.refs.map((r) => r.by)).toEqual(['current', 'order', 'owner', 'all', 'other']); expect(out.refs[2].owner).toBe('Anh Tài');
+  const odd = NluOutputSchema.parse({ intent: 'select', refs: [{ raw: 'căn này', by: 'nearest', owner: 7 }] });
+  expect(odd.refs).toEqual([{ raw: 'căn này' }]);
+});

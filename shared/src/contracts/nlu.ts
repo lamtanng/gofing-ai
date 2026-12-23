@@ -13,6 +13,12 @@ export const INTENTS = [
 const PatchValueSchema = z.union([z.array(z.string().max(40)).max(10), z.enum(['cat', 'dog', 'both', 'none'])]).optional().catch(undefined);
 
 /**
+ * How a message points at a listing: the one in view ("căn này"), its place in the list ("căn 2"), its owner ("căn của a
+ * Phúc"), every listing shown ("căn nào…?") or a description ("căn 7,5 triệu"). The model labels the way; code finds the listing.
+ */
+export const REF_WAYS = ['current', 'order', 'owner', 'all', 'other'] as const;
+
+/**
  * Model output for understanding a free-form message. `raw` is the user's own words; code normalizes it.
  * Lists the model leaves out are empty: asking again would cost a whole second call for nothing. Only `intent` is required.
  */
@@ -23,7 +29,9 @@ export const NluOutputSchema = z.object({
   patch: z.array(z.object({ key: BriefKeySchema, raw: z.string().max(120), value: PatchValueSchema,
     /** The same amount, day or hour said in digits ("ba bữa nữa" → "3 ngày nữa"), when the words are hard to read. Code computes the value from it. */
     plain: z.string().max(60).optional().catch(undefined), mode: z.enum(['explicit', 'inferred']).catch('explicit') })).max(12).default([]),
-  refs: z.array(z.object({ raw: z.string().max(60), index: z.number().int().nonnegative().optional().catch(undefined) })).max(5).default([]),
+  /** `index` (from 0) belongs to "order" only; `owner` is the name the model read for "owner". Neither is trusted as given: code looks the listing up. */
+  refs: z.array(z.object({ raw: z.string().max(60), by: z.enum(REF_WAYS).optional().catch(undefined), owner: z.string().max(40).optional().catch(undefined),
+    index: z.number().int().nonnegative().optional().catch(undefined) })).max(5).default([]),
   places_raw: z.array(z.string().max(60)).max(5).default([]),
   vague: z.array(z.object({ key: z.string().max(40), raw: z.string().max(60) })).max(5).default([]),
   /** Districts the user does not want ("trừ Quận 7"). Only a proposal: code keeps the ones the message names. */
