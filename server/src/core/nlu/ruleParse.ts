@@ -13,12 +13,12 @@ const NUM_WORD: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5
 const STOP = String.raw`(?=\s*(?:[,.;!?]|$|\s(?:roi|va|de|sau do|nhe|nha|giup|cho minh|voi)\b))`;
 
 // All patterns run on the folded, same-length copy; spans are cut from the original text.
-const MONEY = /(?<![\w.,])(?:(?:toi da|duoi|khong qua|max|tam|khoang|co|tu|tren|it nhat|toi thieu|ngan sach|gia)\s+)*\d+(?:[.,]\d+)?\s*(?:(?:-|den|toi)\s*\d+(?:[.,]\d+)?\s*)?(?:trieu|tr|cu|ty|ti|nghin|ngan|k)(?:\d{1,3}(?![\d.,])|\s\d{1,3}(?=\s*(?:[,.;!?]|$)))?(?:\s+ruoi)?(?:\s+(?:tro len|tro xuong|do lai))?(?![a-z\d])/g;
+const MONEY = /(?<![\w.,])(?:(?:toi da|duoi|khong qua|max|tam|khoang|co|tu|tren|it nhat|toi thieu|ngan sach|gia)\s+)*\d+(?:[.,]\d+)?\s*(?:(?:-|den|toi)\s*\d+(?:[.,]\d+)?\s*)?(?:trieu|tr|cu|chai|ty|ti|nghin|ngan|k)(?:\d{1,3}(?![\d.,])|\s\d{1,3}(?=\s*(?:[,.;!?]|$)))?(?:\s+ruoi)?(?:\s+(?:tro len|tro xuong|do lai))?(?![a-z\d])/g;
 const SIZE = /(?<![\w.,])((?:tu|tren|toi thieu|it nhat)\s+)?(\d+(?:[.,]\d+)?\s*(?:m2|m²|met vuong|m vuong))(?:\s+tro len)?/g;
 const BEDROOMS = /(?<![\w.,])(?:(\d{1,2})|(mot|hai|ba|bon|nam))\s*(?:phong ngu|pn|phong)(?![a-z])|\bstudio\b/;
 const PET = /\b(?:khong nuoi (?:thu cung|pet|cho|meo)|nuoi\s+(?:duoc\s+)?(?:con\s+)?((?:cho|meo|cun|thu cung|pet)(?:\s+(?:va|voi|,)\s*(?:cho|meo))?)|co\s+(?:nuoi\s+)?(?:con\s+|1 con\s+|mot con\s+)?((?:cho|meo)(?:\s+(?:va|voi)\s+(?:cho|meo))?))\b/;
-const DATE = /(?<!(?:can|cai|tin|so)\s)\b(?:(?:thu\s*(?:[2-7]|hai|ba|tu|nam|sau|bay)|t[2-7]|chu nhat|cn)(?:\s+(?:nay|tuan sau|tuan toi))?|(?:next\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day|cuoi tuan(?:\s+nay)?|hom nay|ngay mai|ngay kia|mai|\d{1,2}\/\d{1,2}(?:\/\d{4})?)(?![a-z\d\/])/;
-const CLOCK = /(?<![\w.,])\d{1,2}\s*(?:h|g|gio)\s*(?:\d{2})?(?:\s+(?:sang|trua|chieu|toi))?(?![a-z\d])/;
+const DATE = /(?<!(?:can|cai|tin|so)\s)\b(?:(?:thu\s*(?:[2-7]|hai|ba|tu|nam|sau|bay)|t[2-7]|chu nhat|cn)(?:\s+(?:nay|tuan sau|tuan toi))?|(?:next\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day|cuoi tuan(?:\s+nay)?|hom nay|ngay mai|ngay kia|mai|\d{1,3} ngay nua|ngay \d{1,2}(?: thang \d{1,2})?|\d{1,2}-\d{1,2}-\d{4}|\d{1,2}\/\d{1,2}(?:\/\d{4})?)(?![a-z\d\/])/;
+const CLOCK = /(?<![\w.,])\d{1,2}(?::\d{2}|\s*(?:h|g|gio)(?:\s*kem\s*\d{1,2}|\s*ruoi|\s*\d{2})?|\s*ruoi)(?:\s+(?:sang|trua|chieu|toi))?(?![a-z\d])/;
 const PART_OF_DAY = /\b(?:buoi\s+)?(?:sang|trua|chieu)\b/g;
 const REF = /\b(?:can|cai|tin)\s+(?:(?:thu|so)\s+(\d{1,2}|nhat|hai|ba|tu|nam)|(dau tien|dau))\b/g;
 // Bare 'căn 2' (digits only), unless it is a size/price/count ('căn 2 phòng ngủ', 'căn 2pn'); checked on the accented text

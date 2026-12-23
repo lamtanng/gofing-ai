@@ -63,7 +63,7 @@ test('districts written side by side without a separator are all kept', () => {
   expect(areas('quận 3 gò vấp, tân bình')).toEqual(['Quận 3', 'Gò Vấp', 'Tân Bình']);
   expect(areas('BT|q1')).toEqual(['Bình Thạnh', 'Quận 1']); // whole-value abbreviations still work
 });
-const withValue = (key: any, raw: string, value: number | string[]) => normalizePatch(nlu([{ ...e(key, raw), value }]), THU, []);
+const withValue = (key: any, raw: string, value: string[]) => normalizePatch(nlu([{ ...e(key, raw), value }]), THU, []);
 test('model districts already named in the span → explicit, not a guess', () => {
   const o = withValue('areas', 'bình thạnh thủ đức hoặc quận 9', ['Bình Thạnh', 'Thủ Đức', 'Quận 9']);
   expect(o.items[0]).toMatchObject({ value: ['Bình Thạnh', 'Thủ Đức', 'Quận 9'], mode: 'explicit' }); expect(o.guessed).toEqual([]);
@@ -77,23 +77,32 @@ test('model names outside the district table are dropped; districts the model fo
   const o = withValue('areas', 'chỗ yên tĩnh', ['Atlantis']);
   expect(o.items).toEqual([]); expect(o.vague).toEqual([{ key: 'areas', raw: 'chỗ yên tĩnh' }]);
 });
-test('money the rules cannot read uses the model number, as a guess', () => {
-  const o = withValue('budget_max_vnd', 'chục triệu', 10e6);
-  expect(o.items[0]).toMatchObject({ key: 'budget_max_vnd', value: 10e6, mode: 'inferred', raw: 'chục triệu' }); expect(o.guessed).toEqual(['budget_max_vnd']);
-  expect(val(withValue('budget_min_vnd', 'chục triệu', 10e6), 'budget_min_vnd')).toBe(10e6);
+const withPlain = (key: any, raw: string, plain: string, mode: 'explicit' | 'inferred' = 'explicit') => normalizePatch(nlu([{ key, raw, plain, mode }]), THU, []);
+test('money the rules cannot read is computed from the model\'s rewording, never from a number of its own', () => {
+  const o = withPlain('budget_max_vnd', 'chục triệu', '10 triệu');
+  expect(o.items[0]).toMatchObject({ key: 'budget_max_vnd', value: 10e6, mode: 'inferred', raw: 'chục triệu' }); expect(o.rewritten).toEqual(['budget_max_vnd']); expect(o.guessed).toEqual([]);
+  expect(val(withPlain('budget_min_vnd', 'chục triệu', '10 triệu'), 'budget_min_vnd')).toBe(10e6);
+  expect(val(withPlain('budget_max_vnd', 'mười hai triệu rưỡi', '12,5 triệu'), 'budget_max_vnd')).toBe(12.5e6);
 });
 test('money the rules can read keeps the rule result', () => {
-  const o = withValue('budget_max_vnd', '8tr5', 8_050_000);
-  expect(o.items[0]).toMatchObject({ value: 8.5e6, mode: 'explicit' }); expect(o.guessed).toEqual([]);
+  const o = withPlain('budget_max_vnd', '8tr5', '8,05 triệu');
+  expect(o.items[0]).toMatchObject({ value: 8.5e6, mode: 'explicit' }); expect(o.rewritten).toEqual([]);
 });
 test('an implausible monthly rent from the model stays vague', () => {
-  for (const v of [10, -5e6, 10e9, Number.NaN]) {
-    const o = withValue('budget_max_vnd', 'chục triệu', v);
+  for (const v of ['10', '10 nghìn', '10 tỷ', 'nhiều lắm']) {
+    const o = withPlain('budget_max_vnd', 'chục triệu', v);
     expect(o.items).toEqual([]); expect(o.vague).toEqual([{ key: 'budget_max_vnd', raw: 'chục triệu' }]);
   }
 });
-test('a value on other keys is ignored: dates are always computed by code', () => {
-  expect(val(withValue('viewing_date', 'thứ 7 này', ['2027-01-01']), 'viewing_date')).toBe('2026-12-19');
+test('days and hours: the words first, else the rewording, and code computes both', () => {
+  expect(val(withPlain('viewing_date', 'thứ 7 này', '1/1'), 'viewing_date')).toBe('2026-12-19');
+  const o = withPlain('viewing_date', 'ba bữa nữa', '3 ngày nữa'); expect(o.items[0]).toMatchObject({ value: '2026-12-20', mode: 'inferred', raw: 'ba bữa nữa' }); expect(o.rewritten).toEqual(['viewing_date']);
+  expect(val(withPlain('viewing_time', 'chín giờ sáng', '9h sáng'), 'viewing_time')).toBe('09:00');
+});
+test('a day that does not exist, or an open one, is asked about whatever the model rewrote', () => {
+  for (const [raw, plain] of [['31/2', '28/2'], ['ngày 31 tháng 2', '1/3'], ['cuối tuần', 'thứ 7 này'], ['qua Tết', ''], ['qua Tết', 'sau Tết']]) {
+    const o = withPlain('viewing_date', raw, plain); expect(o.items).toEqual([]); expect(o.vague).toEqual([{ key: 'viewing_date', raw }]);
+  }
 });
 
 const petOf = (raw: string, value?: unknown) => normalizePatch(nlu([{ key: 'pet', raw, mode: 'explicit', ...(value !== undefined && { value }) } as any]), THU, []);
