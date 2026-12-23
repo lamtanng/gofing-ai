@@ -129,6 +129,8 @@ export function ruleParse(text: string): NluOutput {
 
   // "căn 2 có thang máy không?": a question about a listing on the list, not a pick and not a new search.
   const asksAbout = refs.length > 0 && !/\btim\b/.test(f) && !goals.some((g) => /^(?:book|draft_message|compare|distance)/.test(g))
+    // "qua xem căn 1 thứ 7 được không" asks for a viewing, not about the listing
+    && !patch.some((x) => x.key.startsWith('viewing_')) && !/\b(?:qua|di|den|toi)\s+(?:xem|coi)\b|\b(?:xem|coi)\s+nha\b/.test(f)
     && /\?\s*$|\b(?:co|con|duoc)\b.*\b(?:khong|ko|k|chua|hong)\b|\b(?:bao nhieu|may|the nao|ra sao)\b/.test(f);
   if (asksAbout) goals.length = 0;
   const first = goals[0]?.split(':')[0];
