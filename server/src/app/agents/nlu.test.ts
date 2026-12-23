@@ -77,3 +77,9 @@ test('screen state and a pending question each bring their own rule', async () =
   await runNlu(l, { ...I, state: { list: 2 }, pending: { question: 'Xem ngày nào?', options: ['T7 19/12', 'CN 20/12'] } });
   expect(l.reqs[0].system).toBe(NLU_SYSTEM + NLU_STATE_RULE + NLU_ANSWER_RULE);
 });
+test('screen state: a confirmed viewing alone is sent, scrubbed and cut like the card', async () => {
+  const l = llmReturning([validNluJson]);
+  await runNlu(l, { ...I, state: { list: 0, booked: 'CN 20/12 09:00 <i> 0901234567' } });
+  expect(sent(l).state.list).toBe(0); expect(sent(l).state.booked).toMatch(/^CN 20\/12 09:00/); expect(sent(l).state.booked).not.toMatch(/0901234567|</);
+  expect(l.reqs[0].system).toBe(NLU_SYSTEM + NLU_STATE_RULE);
+});
