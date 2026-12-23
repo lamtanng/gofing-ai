@@ -54,6 +54,7 @@ export const COPY = {
   result_partial: 'Mình tìm tạm được {n} căn theo các tiêu chí đang có.',
   /** added when fewer listings are shown than match */
   result_top: 'Đây là {k} căn xếp hạng cao nhất.',
+  compare_top: 'So sánh {k} căn xếp hạng cao nhất trong {n} căn đang hiện.',
   select_done: 'Bạn chọn căn {id}.',
   done_booked: 'Đã đặt lịch xem {id} lúc {slot}.',
   done_message: 'Đã gửi tin nhắn cho chủ nhà căn {id}.',

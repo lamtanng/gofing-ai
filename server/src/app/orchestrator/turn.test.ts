@@ -1346,10 +1346,25 @@ test('"căn này cách q1 bn km" with a listing in view: the model says it point
   const all = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], places_raw: ['Q1'] }).handleTurn({ text: 'mấy căn này cách q1 bao xa' });
   for (const id of ids) expect(textOf(all.blocks)).toContain(id);
 });
-test('more listings match than are shown: the reply says how many it shows; when all are shown it says nothing more', async () => {
-  const many = await o.handleTurn({ text: 'tìm căn 2 phòng ngủ dưới 20 triệu ở Bình Thạnh, Thủ Đức' });
-  const n = Number(/tìm được (\d+) căn/.exec(textOf(many.blocks))?.[1]); expect(n).toBeGreaterThan(5); expect(listingsOf(many.blocks)).toHaveLength(5);
-  expect(textOf(many.blocks)).toContain(`Mình tìm được ${n} căn phù hợp với tiêu chí hiện tại. Đây là 5 căn xếp hạng cao nhất.`);
-  const few = await o.handleTurn({ text: 'tìm căn Gò Vấp 2 phòng ngủ dưới 9 triệu nuôi mèo' });
-  expect(listingsOf(few.blocks).length).toBeLessThan(5); expect(textOf(few.blocks)).not.toMatch(/xếp hạng cao nhất/);
+test('up to ten matching listings are all shown; beyond ten the reply shows the ten best and says so', async () => {
+  const many = await o.handleTurn({ text: 'tìm căn Bình Thạnh hoặc Phú Nhuận hoặc Gò Vấp tối đa 30 triệu' });
+  const m = Number(/(\d+) căn/.exec(textOf(many.blocks))?.[1]); expect(m).toBeGreaterThan(10);
+  expect(listingsOf(many.blocks)).toHaveLength(10); expect(textOf(many.blocks)).toContain('Đây là 10 căn xếp hạng cao nhất.');
+  const some = await o.handleTurn({ text: 'tìm căn 2 phòng ngủ dưới 20 triệu ở Bình Thạnh, Thủ Đức' });
+  const n = Number(/tìm được (\d+) căn/.exec(textOf(some.blocks))?.[1]); expect(n).toBeGreaterThan(5); expect(n).toBeLessThanOrEqual(10);
+  expect(listingsOf(some.blocks)).toHaveLength(n); expect(textOf(some.blocks)).not.toMatch(/xếp hạng cao nhất/);
+});
+test('a comparison of everything on screen covers the five best and says so; listings pointed at are compared as asked', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: 'tìm căn 2 phòng ngủ dưới 20 triệu ở Bình Thạnh, Thủ Đức' })).blocks).map((l: any) => l.id as string);
+  expect(shown.length).toBeGreaterThan(5);
+  const r = await withNlu({ intent: 'compare', goals: ['compare'] }).handleTurn({ text: 'so sánh mấy căn này giúp mình' });
+  const sent = JSON.parse(modelSaw.reqs.filter((q) => q.agent === 'composer').at(-1)!.user.replace(/^<data>|<\/data>$/g, ''));
+  expect(sent.top.map((c: any) => c.id)).toEqual(shown.slice(0, 5));
+  expect((r.blocks.find((b) => b.type === 'comparison') as any).table).toHaveLength(5);
+  expect(textOf(r.blocks)).toBe(`So sánh 5 căn xếp hạng cao nhất trong ${shown.length} căn đang hiện.`);
+  const refs = [2, 6, 7].map((k) => ({ raw: `căn ${k}`, index: k - 1 })); // beyond the five best: taken as pointed at
+  const three = await withNlu({ intent: 'compare', goals: ['compare'], refs }).handleTurn({ text: 'so sánh căn 2, căn 6, căn 7' });
+  expect(textOf(three.blocks)).not.toMatch(/xếp hạng cao nhất/);
+  const asked = JSON.parse(modelSaw.reqs.filter((q) => q.agent === 'composer').at(-1)!.user.replace(/^<data>|<\/data>$/g, ''));
+  expect(asked.top.map((c: any) => c.id)).toEqual([shown[1], shown[5], shown[6]]);
 });

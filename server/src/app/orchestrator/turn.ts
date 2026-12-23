@@ -53,7 +53,10 @@ export type OrchestratorDeps = {
   disabledSteps?: ReadonlySet<Step>;
 };
 
-const SEARCH_SHOW = 5;
+/** listings shown after a search when the user names no number; the model is given as many owner names */
+const SEARCH_SHOW = 10;
+/** a comparison of "everything on screen" covers this many, the best ranked: each listing is paid for in the composer call */
+const COMPARE_MAX = 5;
 /** free viewing slots offered as buttons in one question */
 const SLOT_BUTTONS = 6;
 const DEFAULT_N = 3;
@@ -505,7 +508,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
     if (ids.length < 2) { searchFlow(t); return; }
     const left = stillForRent(t, ids);
     if (left.length < 2) { t.out.text = fill(COPY.need_two, { n: left.length }); return; }
-    const vs = screenViews(t, left);
+    const some = indexes.length < 2 && left.length > COMPARE_MAX;
+    if (some) t.out.text = [t.out.text, fill(COPY.compare_top, { k: COMPARE_MAX, n: left.length })].filter(Boolean).join(' ');
+    const vs = screenViews(t, some ? left.slice(0, COMPARE_MAX) : left);
     const r = await compose(t, vs, vs[0], 'ok', undefined, false);
     t.out.comparison = { text: r.output.compare, table: vs.map((v) => ({ id: v.id, price_vnd: v.price_vnd, ...(v.distance && { km: v.distance.km }) })) };
   }
