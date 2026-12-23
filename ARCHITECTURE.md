@@ -738,7 +738,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (24/12/2026, nhánh `feat/post-deadline`): **78 file, 1.128 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (24/12/2026, nhánh `feat/post-deadline`): **78 file, 1.136 test pass**, `npm run typecheck` sạch.
 
 Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (114 câu có đáp án, gửi kèm `state` như app, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"; nhãn `shortcut` là 8 câu ngắn mà bước đường tắt đang đọc, để biết model đọc chúng tốt tới đâu). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật. `scripts/journeys` còn chạy được với `REPLAY=<thư mục của một lần chạy thật>`: app nhận lại đúng các câu model đã trả ở lần đó, không cần key. Cách này chỉ kiểm tra được thay đổi ở code; sửa prompt thì phải chạy lại với model thật.
 
