@@ -97,7 +97,7 @@ sequenceDiagram
 | Tầng | Chứa gì | Tồn tại | Lưu ở | Ai ghi | Ai đọc |
 |---|---|---|---|---|---|
 | Lượt | Input đã che, kết quả tool, plan đang chạy | 1 request | RAM | Orchestrator | Orchestrator |
-| Phiên | Toàn bộ tin nhắn của phiên (đã che PII, để UI hiển thị); `last_results` (danh sách id đã hiện, có thứ tự), `focus_listing_id`, `pending_question`. **Chỉ 2 tin gần nhất được gửi cho nlu** | Tới khi bấm Phiên mới/Reset | SQLite `sessions`, `messages` | Orchestrator | Fast-path, nlu (chỉ 2 tin gần nhất) |
+| Phiên | Toàn bộ tin nhắn của phiên (đã che PII, để UI hiển thị); `last_results` (danh sách id đã hiện, có thứ tự), `focus_listing_id`, `pending_question`. **Chỉ 2 tin gần nhất được gửi cho nlu**, kèm `state` do code dựng: số căn đang hiện, vị trí căn đang xem, giờ của thẻ đặt lịch đang chờ (bổ sung 23/12/2026; không chứa nội dung tin đăng) | Tới khi bấm Phiên mới/Reset | SQLite `sessions`, `messages` | Orchestrator | Fast-path, nlu (chỉ 2 tin gần nhất) |
 | Hồ sơ user | Search Brief, `seen_ids`, `last_search_at`, shortlist | Bền qua phiên; xoá khi user xoá hoặc Reset | SQLite `brief_criteria`, `user_state` | Brief state machine (chỉ code) | Orchestrator, nlu (dạng tóm tắt), UI |
 | Audit | Hành động cam kết, xác nhận, từ chối | Append-only, xoá khi Reset | SQLite `audit_log` | `actionGate` | UI nhật ký |
 | Đo đạc | Các lần gọi model, plan, subtask | Tới khi Reset | SQLite `llm_calls`, `plans`, `subtasks` | `llm.call`, executor | UI, export |
