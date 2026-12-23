@@ -29,7 +29,7 @@ import { availableSlots } from '../../core/search/slots';
 import { applyChanges, suggestChanges, type Change } from '../../core/search/suggest';
 import { createCachedLlm } from '../agents/cachedLlm';
 import { runComposer, templateComposer, composerFacts, toComposerCard } from '../agents/composer';
-import { runNlu } from '../agents/nlu';
+import { runNlu, type ScreenState } from '../agents/nlu';
 import type { LlmLike } from '../agents/types';
 import { createBudget, type Pressure } from '../executor/budget';
 import { runPlan, type StepCtx, type StepResult } from '../executor/run';
@@ -690,6 +690,12 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   /** The focused listing, only while it is still in the list the user sees. */
   const focusOf = (t: Turn) => t.session.last_results.find((id) => id === t.session.focus_listing_id);
+  /** What is on screen, for the model: without it "these listings" and a new search read the same. */
+  function screenState(t: Turn): ScreenState {
+    const slot = d.gate.listPending().find((c) => c.action === 'book_viewing')?.params.slot;
+    const focus = t.session.last_results.indexOf(t.session.focus_listing_id ?? '') + 1;
+    return { list: t.session.last_results.length, ...(focus > 0 && { focus }), ...(typeof slot === 'string' && { card: slotLabel(slot) }) };
+  }
 
   /**
    * Criteria the pending question asks about: stating one of them in words answers it, so it is applied directly
@@ -745,7 +751,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       else if (fp?.kind === 'new_listings') newListingsFlow(t);
       else if (fp?.kind === 'patch') nlu = { intent: 'edit_brief', goals: ['search'], patch: fp.items.map((i) => ({ ...i, mode: 'explicit' as const })), refs: [], places_raw: [], vague: [] };
       else {
-        const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1),
+        const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1), state: screenState(t),
           ...(pending && { pending: { question: pending.text, options: pending.options.map((o) => o.label) } }) });
         // What the message states outright (which listing, which day, how many, what is ruled out) is read by code and wins.
         const rec: ReturnType<typeof reconcile> = off('reconcile') ? { nlu: r.output } : reconcile(r.output, text, {
