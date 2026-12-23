@@ -25,3 +25,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 16 | Tools registry + DAG executor | ✅ Xong | `npx vitest run server/src/app/executor server/src/app/tools` → 17/17 | [task-16](task-16-tools-executor.md) |
 | 17 | Orchestrator một lượt | ✅ Xong | `npx vitest run server/src/app/orchestrator` → 16/16 | [task-17](task-17-orchestrator.md) |
 | 18 | HTTP API, export, công cụ giám khảo | ✅ Xong | `npx vitest run server/src/http` → 16/16 | [task-18](task-18-http-api.md) |
+| 22 | Docker + kiểm tra cổng loại | ✅ Xong | clone sạch → build+up 24s; `scripts/gate-check.sh` 4/4 OK | [task-22](task-22-docker.md) |
