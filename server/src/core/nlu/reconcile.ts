@@ -14,7 +14,7 @@ export type ReconcileContext = {
   places: Place[];
   /** a booking card or a viewing question is open, so a bare day ("chủ nhật đi") is about the viewing */
   booking: boolean;
-  /** owners of the listings on screen: "căn của chị Ngọc" is a fact to look up (the model is never given these names) */
+  /** owners of the listings on screen: "căn của chị Ngọc" with the name in full is looked up by code; the model, told the names, reads the other ways of saying it */
   owners?: { id: string; name: string }[];
   /** the app's open question is when to view */
   askingWhen?: boolean;

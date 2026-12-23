@@ -83,3 +83,17 @@ test('screen state: a confirmed viewing alone is sent, scrubbed and cut like the
   expect(sent(l).state.list).toBe(0); expect(sent(l).state.booked).toMatch(/^CN 20\/12 09:00/); expect(sent(l).state.booked).not.toMatch(/0901234567|</);
   expect(l.reqs[0].system).toBe(NLU_SYSTEM + NLU_STATE_RULE);
 });
+test('owners of the listings shown go to the model by position: names only, no digits or markup, cut short', async () => {
+  const l = llmReturning([validNluJson]);
+  await runNlu(l, { ...I, state: { list: 3, owners: ['Anh Phúc', 'Chị Lan 0912 345 678', '<b>Anh Tuấn</b> (môi giới) tên rất dài quá ba mươi ký tự'] } });
+  const owners: string[] = sent(l).state.owners;
+  expect(owners.slice(0, 2)).toEqual(['Anh Phúc', 'Chị Lan']);
+  expect(owners[2]).toMatch(/^bAnh Tuấnb|^Anh Tuấn/); expect(owners[2].length).toBeLessThanOrEqual(30);
+  expect(JSON.stringify(owners)).not.toMatch(/\d|<|>/);
+});
+test('no owners without listings on screen, and never more names than listings', async () => {
+  const a = llmReturning([validNluJson]); await runNlu(a, { ...I, state: { list: 0, card: 'CN 20/12 09:00', owners: ['Anh Phúc'] } });
+  expect(sent(a).state.owners).toBeUndefined();
+  const b = llmReturning([validNluJson]); await runNlu(b, { ...I, state: { list: 2, owners: ['Anh A', 'Chị B', 'Anh C'] } });
+  expect(sent(b).state.owners).toEqual(['Anh A', 'Chị B']);
+});

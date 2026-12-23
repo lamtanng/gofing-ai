@@ -17,9 +17,13 @@ export type PendingChoice = { question: string; options: string[] };
 /**
  * What the user is looking at, so the model can tell "these listings" from a new search. Built by code from the session:
  * list = how many listings are shown, focus = position (from 1) of the one that is open, card = the viewing awaiting
- * confirmation, booked = the viewing already confirmed (so "is it done?" has something to refer to).
+ * confirmation, booked = the viewing already confirmed (so "is it done?" has something to refer to), owners = who owns
+ * each listing shown, in the order shown (so "căn của a Phúc" can be given its position).
  */
-export type ScreenState = { list: number; focus?: number; card?: string; booked?: string };
+export type ScreenState = { list: number; focus?: number; card?: string; booked?: string; owners?: string[] };
+const MAX_OWNERS = 10;
+/** An owner's name as the model gets it: letters only (never a digit, so never a phone), no note in brackets, cut short. */
+const ownerName = (s: string) => s.replace(/\(.*?\)/g, ' ').replace(/[^\p{L}\s.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30);
 
 /**
  * Understand a free-form message with the model (raw spans only). Invalid JSON gets one retry
@@ -36,6 +40,7 @@ export async function runNlu(
     ...(Number.isInteger(st.focus) && st.focus! >= 1 && st.focus! <= st.list && { focus: st.focus }),
     ...(st.card && { card: clean(st.card, 40).trim() }),
     ...(st.booked && { booked: clean(st.booked, 40).trim() }),
+    ...(st.list > 0 && st.owners?.length && { owners: st.owners.slice(0, Math.min(st.list, MAX_OWNERS)).map(ownerName) }),
   };
   const user = wrapData({
     brief: i.briefSummary.slice(0, 300), recent: i.recent.slice(-MAX_RECENT).map((r) => r.slice(0, 120)),

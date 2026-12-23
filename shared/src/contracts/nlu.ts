@@ -18,7 +18,7 @@ const PatchValueSchema = z.union([z.array(z.string().max(40)).max(10), z.enum(['
  */
 export const NluOutputSchema = z.object({
   intent: z.enum(INTENTS),
-  /** 'type[:arg]': search | rank:N | distance:landmark | book:best|ref:N|id:Lxxx | draft_message:<target> | compare */
+  /** 'type[:arg]': search | rank:N | distance:landmark | book:best|ref:N|id:Lxxx | draft_message:<target> | compare | list (a question asked of every listing shown) */
   goals: z.array(z.string().max(40)).max(10).default([]),
   patch: z.array(z.object({ key: BriefKeySchema, raw: z.string().max(120), value: PatchValueSchema,
     /** The same amount, day or hour said in digits ("ba bữa nữa" → "3 ngày nữa"), when the words are hard to read. Code computes the value from it. */

@@ -34,7 +34,7 @@ test('nlu prompt: "so với X" names a place to measure to, not an area to live 
   expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/); expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent ask_distance, places_raw \["quận 5"\], không patch areas/);
 });
 test('nlu state rule: short, names the three fields, and says a message about the listings shown is not a search', () => {
-  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(200); // the confirmed viewing, the question whether it is done (not whether a day is free), and when a listing has a number
+  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(270); // the confirmed viewing, the question whether it is done (not whether a day is free), when a listing has a number, owners and the list question
   for (const s of ['state', 'list', 'focus', 'card', 'booked', 'viewing_date', 'ask_status']) expect(NLU_STATE_RULE).toContain(s);
   expect(NLU_STATE_RULE).toMatch(/không có goal search/);
 });
@@ -44,4 +44,9 @@ test('nlu prompt: asking how far is ask_distance, asking which day or hour is fr
   expect(NLU_SYSTEM).toMatch(/ask_distance[^.]*places_raw/); expect(NLU_SYSTEM).toMatch(/ask_slots[^.]*viewing_date/);
   expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent ask_distance, places_raw \["quận 5"\], không patch areas/);
   expect(NLU_STATE_RULE).toMatch(/ask_status[^.]*đã (?:đặt|yêu cầu)/); expect(NLU_STATE_RULE).toMatch(/còn (?:lịch|trống)[^.]*ask_slots/);
+});
+test('nlu state rule: a listing named by its owner gets that position; "căn nào…?" asks about every listing shown', () => {
+  expect(NLU_STATE_RULE).toMatch(/owners[^.]*tên chủ/); expect(NLU_STATE_RULE).toMatch(/"căn của a Phúc"[^.]*index/);
+  expect(NLU_STATE_RULE).toMatch(/"căn nào[^"]*"[^.]*goals \["list"\]/);
+  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(270); // owners and the list question: one clause each
 });
