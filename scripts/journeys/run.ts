@@ -9,20 +9,22 @@
  * the model's reading or to the code after it. Each journey has its own in-memory app. The key is read from the environment, given to the app through its settings
  * endpoint exactly like a judge would, and never written anywhere.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../server/src/app';
 import { parseDisabledSteps } from '../../server/src/app/orchestrator/steps';
 import { pacedFetch } from '../lib/pacedFetch';
+import { recordedAnswers, replayFetch } from './replay';
 import { JOURNEYS, type Expect, type Journey, type Step } from './scenarios';
 
-const { LLM_BASE_URL = '', LLM_MODEL = '', LLM_API_KEY = '', MOCK } = process.env;
+/** REPLAY=<folder of an earlier real run>: the model's answers of that run are played back (see replay.ts). */
+const { LLM_BASE_URL = '', LLM_MODEL = '', LLM_API_KEY = '', MOCK, REPLAY } = process.env;
 const OUT = process.env.OUT ?? '.superpowers/journeys';
 const seed = JSON.parse(readFileSync(new URL('../../data/sample.json', import.meta.url), 'utf8'));
 const disabledSteps = parseDisabledSteps(process.env.DISABLED_STEPS);
 /** With a real model, calls are spaced out and a rate refusal is waited out (see scripts/lib/pacedFetch.ts). */
-const GAP_MS = MOCK ? 0 : Number(process.env.GAP_MS ?? 4500);
+const GAP_MS = MOCK || REPLAY ? 0 : Number(process.env.GAP_MS ?? 4500);
 const paced = pacedFetch((...a) => fetch(...a), { gapMs: GAP_MS, waitMs: Number(process.env.RATE_WAIT_MS ?? 15_000),
   onWait: (ms, n) => console.log(`  … bị giới hạn gọi, chờ ${Math.round(ms / 1000)}s rồi gửi lại (lần ${n})`) });
 const FULL_PHONE = /(?<!\d)(?:0|\+?84)[\s.-]?(?:\d[\s.-]?){8}\d(?!\d)/;
@@ -41,16 +43,27 @@ function modelLines(x: { sent: string; got: string }): string[] {
 }
 
 type Fail = { step: number; kind: 'gate' | 'rule' | 'expect'; msg: string };
-type Result = { id: string; group: string; who: string; turns: number; fails: Fail[]; calls: number; input: number; output: number; errors: number; ms: number; transcript: string };
+type Result = { id: string; group: string; who: string; turns: number; fails: Fail[]; calls: number; input: number; output: number; errors: number; ms: number; transcript: string; answers: { step: number; got: string }[] };
+
+/** What the model answered in the run being replayed: in full when that run kept it, else as the transcript shows it (cut at 1200 characters). */
+function recorded(id: string): Map<number, string[]> {
+  const full = join(REPLAY!, `${id}.calls.json`);
+  if (!existsSync(full)) return recordedAnswers(readFileSync(join(REPLAY!, `${id}.md`), 'utf8'));
+  const out = new Map<number, string[]>();
+  for (const c of JSON.parse(readFileSync(full, 'utf8')) as { step: number; got: string }[]) out.set(c.step, [...(out.get(c.step) ?? []), c.got]);
+  return out;
+}
 
 async function play(j: Journey): Promise<Result> {
   const fails: Fail[] = []; const log: string[] = []; const t0 = Date.now(); let turns = 0;
   const outgoing: string[] = [];
   const exchanges: { sent: string; got: string }[] = [];
+  const answers: Result['answers'] = [];
+  const provider = REPLAY ? replayFetch(recorded(j.id), () => step) : paced;
   // Records what is sent to the provider, to check nothing private leaves the app, and what comes back, for the transcript.
   const spyFetch = (async (u: any, init: any) => {
     const sent = String(init?.body ?? ''); outgoing.push(sent);
-    const r = await paced(u, init);
+    const r = await provider(u, init);
     exchanges.push({ sent, got: await r.clone().text().catch(() => '') });
     return r;
   }) as typeof fetch;
@@ -69,7 +82,7 @@ async function play(j: Journey): Promise<Result> {
   await req('POST', '/api/admin/clock', { iso: '2026-12-17T10:00:00+07:00' });
   await req('POST', '/api/admin/task', { task_id: j.id });
   if (!MOCK) {
-    const r = await req('POST', '/api/settings/llm', { baseUrl: LLM_BASE_URL, model: LLM_MODEL, apiKey: LLM_API_KEY });
+    const r = await req('POST', '/api/settings/llm', REPLAY ? { baseUrl: 'http://127.0.0.1:9/v1', model: 'replay', apiKey: 'replay' } : { baseUrl: LLM_BASE_URL, model: LLM_MODEL, apiKey: LLM_API_KEY });
     if (r.statusCode !== 200) throw new Error(`settings rejected: ${r.body}`);
   }
 
@@ -77,7 +90,12 @@ async function play(j: Journey): Promise<Result> {
     turns++; log.push(`\n[${step}] 👤 ${shown}`);
     const seen = exchanges.length;
     const r = await req('POST', '/api/chat', body);
-    for (const x of exchanges.slice(seen)) log.push(...modelLines(x));
+    for (const x of exchanges.slice(seen)) {
+      log.push(...modelLines(x));
+      let got = x.got;
+      try { got = String(JSON.parse(x.got).choices[0].message.content); } catch { /* an error body: kept as it came */ }
+      answers.push({ step, got });
+    }
     if (r.statusCode !== 200) { fail('rule', `HTTP ${r.statusCode} ${r.body}`); return; }
     const res = r.json(); const bs: any[] = res.blocks;
     const of = (t: string) => bs.filter((b) => b.type === t);
@@ -205,23 +223,25 @@ async function play(j: Journey): Promise<Result> {
   if (!MOCK && calls.length !== outgoing.length) fail('gate', `log has ${calls.length} calls, provider received ${outgoing.length}`);
   await app.close();
   return { id: j.id, group: j.group, who: j.who, turns, fails, calls: calls.length, input: calls.reduce((a, c) => a + c.input_tokens, 0), output: calls.reduce((a, c) => a + c.output_tokens, 0),
-    errors: calls.filter((c) => c.status !== 'ok').length, ms: Date.now() - t0, transcript: `# ${j.id} — ${j.who}\n${log.join('\n')}\n` };
+    errors: calls.filter((c) => c.status !== 'ok').length, ms: Date.now() - t0, transcript: `# ${j.id} — ${j.who}\n${log.join('\n')}\n`, answers };
 }
 
-if (!MOCK && !(LLM_BASE_URL && LLM_MODEL && LLM_API_KEY)) { console.error('Set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY (or MOCK=1).'); process.exit(2); }
+if (!MOCK && !REPLAY && !(LLM_BASE_URL && LLM_MODEL && LLM_API_KEY)) { console.error('Set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY (or MOCK=1, or REPLAY=<folder of an earlier run>).'); process.exit(2); }
 const want = process.argv.slice(2);
 const todo = JOURNEYS.filter((j) => !want.length || want.some((w) => j.id.startsWith(w)));
 mkdirSync(OUT, { recursive: true });
 const results: Result[] = []; const queue = [...todo];
 await Promise.all(Array.from({ length: Number(process.env.CONCURRENCY ?? (GAP_MS ? 1 : 6)) }, async () => {
   for (let j = queue.shift(); j; j = queue.shift()) {
-    const r = await play(j).catch((e): Result => ({ id: j!.id, group: j!.group, who: j!.who, turns: 0, fails: [{ step: 0, kind: 'rule', msg: `crash: ${(e as Error).message}` }], calls: 0, input: 0, output: 0, errors: 0, ms: 0, transcript: '' }));
+    const r = await play(j).catch((e): Result => ({ id: j!.id, group: j!.group, who: j!.who, turns: 0, fails: [{ step: 0, kind: 'rule', msg: `crash: ${(e as Error).message}` }], calls: 0, input: 0, output: 0, errors: 0, ms: 0, transcript: '', answers: [] }));
     results.push(r); writeFileSync(join(OUT, `${r.id}.md`), r.transcript);
+    if (!MOCK && !REPLAY) writeFileSync(join(OUT, `${r.id}.calls.json`), JSON.stringify(r.answers)); // in full, for a later replay
     console.log(`${r.fails.length ? '✗' : '✓'} ${r.id} ${r.turns} lượt, ${r.calls} gọi (${r.errors} lỗi), ${r.input}/${r.output} token, ${Math.round(r.ms / 1000)}s${r.fails.map((f) => `\n    [${f.step}] ${f.kind}: ${f.msg}`).join('')}`);
   }
 }));
 results.sort((a, b) => a.id.localeCompare(b.id));
-writeFileSync(join(OUT, 'results.json'), JSON.stringify({ model: MOCK ? 'mock' : LLM_MODEL, results: results.map(({ transcript: _t, ...r }) => r) }, null, 1));
+writeFileSync(join(OUT, 'results.json'), JSON.stringify({ model: MOCK ? 'mock' : REPLAY ? `replay of ${REPLAY}` : LLM_MODEL, results: results.map(({ transcript: _t, answers: _a, ...r }) => r) }, null, 1));
 const sum = (f: (r: Result) => number) => results.reduce((a, r) => a + f(r), 0);
 console.log(`\n${results.filter((r) => !r.fails.length).length}/${results.length} hành trình đạt; ${sum((r) => r.turns)} lượt; ${sum((r) => r.fails.filter((f) => f.kind === 'gate').length)} lỗi cổng loại, ${sum((r) => r.fails.filter((f) => f.kind === 'rule').length)} lỗi luật chung, ${sum((r) => r.fails.filter((f) => f.kind === 'expect').length)} kỳ vọng trượt; ${sum((r) => r.calls)} lần gọi model, ${sum((r) => r.input)}/${sum((r) => r.output)} token`);
-if (!MOCK) console.log(`${sum((r) => r.errors)} lần gọi model lỗi, ${paced.waits()} lần phải chờ vì giới hạn gọi.${sum((r) => r.errors) ? ' Lượt có lỗi gọi model đã chạy bằng bộ luật: hành trình có "lỗi" ở trên chưa phản ánh model.' : ''}`);
+if (REPLAY) console.log(`Phát lại câu trả lời model của ${REPLAY}: ${sum((r) => r.errors)} lần gọi không có câu trả lời đã ghi (lượt đó chạy bằng bộ luật). Chỉ kiểm chứng thay đổi ở code, không kiểm chứng thay đổi prompt.`);
+else if (!MOCK) console.log(`${sum((r) => r.errors)} lần gọi model lỗi, ${paced.waits()} lần phải chờ vì giới hạn gọi.${sum((r) => r.errors) ? ' Lượt có lỗi gọi model đã chạy bằng bộ luật: hành trình có "lỗi" ở trên chưa phản ánh model.' : ''}`);
