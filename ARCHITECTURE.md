@@ -310,6 +310,22 @@ Lịch sử chat đầy đủ không gửi cho model: trí nhớ dài hạn nằ
 
 **Nút bấm nhanh lấy từ dữ liệu thật:** slot còn trống của căn đang xét; các `area` có tin `active`; mức giá phân vị 25/50/75 của các căn khớp những tiêu chí đã biết (Gò Vấp thì ra giá Gò Vấp); các giá trị đang cân nhắc ("10 hay 13 triệu" có nút 10, 13 và giữ mức cũ); "cuối tuần" chỉ có thứ 7, chủ nhật còn slot, không còn thì nói rõ rồi đưa ngày khác. Không có slot thì không bịa nút.
 
+### 6.2b Hành động nào phụ thuộc điều kiện nào (`core/flow/preconditions.ts`)
+
+Model chỉ gắn nhãn điều user muốn. Code xét lần lượt các điều kiện dưới đây và dừng ở điều kiện đầu tiên chưa đủ.
+
+| Hành động | Phụ thuộc, theo thứ tự xét | Chưa đủ thì |
+|---|---|---|
+| Tìm, sửa tiêu chí, hỏi căn mới, "xong chưa", chuyện phiếm | Không phụ thuộc | Làm luôn |
+| So sánh | Có danh sách → có ít nhất 2 căn | Nói cần danh sách; tìm luôn nếu đủ tiêu chí |
+| Hỏi quãng đường | Có danh sách | Như trên |
+| Hỏi về một căn | Rõ căn nào | Hỏi căn, trả lời xong câu gốc |
+| Nhắn chủ nhà | Rõ căn nào → căn còn cho thuê. **Không** cần lịch xem | Hỏi căn, rồi soạn tin (không nhảy sang đặt lịch) |
+| Chọn, chốt, đặt lịch | Rõ căn nào → còn cho thuê → chưa có lịch xem căn đó → có ngày giờ còn trống | Hỏi giờ kèm slot thật; đã có lịch thì nhắc lịch đang có |
+| Xác nhận lịch (cổng) | Đúng user, token, chưa hết hạn → căn còn cho thuê → slot còn trống và chưa qua | `listing_unavailable`, `slot_unavailable` |
+| Xác nhận gửi tin (cổng) | Như trên → lịch đi kèm đã xác nhận → giờ hẹn trong tin chưa qua | `dependency_pending`, `slot_unavailable` |
+| Đặt cọc, trả giá | Luôn chặn | Nêu điều kiện mở khoá |
+
 ### 6.3 Ma trận rủi ro × độ chắc
 
 | | Chắc (confirmed / rule khớp) | Vừa (inferred) | Thấp (mơ hồ) |
