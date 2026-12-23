@@ -20,7 +20,7 @@ export type PendingChoice = { question: string; options: string[] };
  */
 export async function runNlu(
   llm: LlmLike, i: { text: string; briefSummary: string; recent: string[]; pending?: PendingChoice },
-): Promise<{ output: NluOutput; source: 'model' | 'rule'; call_ids: string[] }> {
+): Promise<{ output: NluOutput; source: 'model' | 'rule'; call_ids: string[]; /** the provider could not be reached */ failed?: boolean }> {
   const text = i.text.slice(0, MAX_TEXT);
   const p = i.pending?.options.length ? i.pending : undefined;
   const user = wrapData({
@@ -31,13 +31,14 @@ export async function runNlu(
   const system = p ? NLU_SYSTEM + NLU_ANSWER_RULE : NLU_SYSTEM;
   const call_ids: string[] = [];
   let retry_of: string | undefined;
+  let failed = false;
   for (const max_tokens of [MAX_TOKENS.nlu, Math.ceil(MAX_TOKENS.nlu * 1.5)]) {
     const r = await llm.call({ agent: 'nlu', purpose: 'nlu', system, user, max_tokens, json: true, retry_of });
     call_ids.push(...idsOf(r));
-    if (!r.ok) break;
+    if (!r.ok) { failed = true; break; }
     const parsed = NluOutputSchema.safeParse(extractJson(r.text));
     if (parsed.success) return { output: parsed.data, source: 'model', call_ids };
     retry_of = r.call_id || undefined;
   }
-  return { output: ruleParse(text), source: 'rule', call_ids };
+  return { output: ruleParse(text), source: 'rule', call_ids, ...(failed && { failed }) };
 }

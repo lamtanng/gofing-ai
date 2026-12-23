@@ -30,3 +30,6 @@ test('nlu prompt: one way to count listings, pet value, excluded districts', () 
 test('composer prompt: use the facts given, prices are in the price field', () => {
   expect(COMPOSER_SYSTEM).toMatch(/facts/); expect(COMPOSER_SYSTEM).toMatch(/price/);
 });
+test('nlu prompt: "so với X" names a place to measure to, not an area to live in', () => {
+  expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/);
+});
