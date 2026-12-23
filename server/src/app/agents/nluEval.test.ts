@@ -55,3 +55,9 @@ test('questions about free viewing slots are measured as a label of their own', 
   const slots = CASES.filter((c) => c.label === 'slots');
   expect(slots.length).toBeGreaterThanOrEqual(4); for (const c of slots) expect(c.want.intent, c.id).toContain('ask_slots');
 });
+test('listing questions are also measured when the listing is named by its owner and when the whole list is asked', () => {
+  const info = CASES.filter((c) => c.label === 'ask_listing_info');
+  expect(info.some((c) => c.ctx?.owners?.length && c.want.refs?.length)).toBe(true);
+  expect(info.filter((c) => c.want.goals?.includes('list')).length).toBeGreaterThanOrEqual(2);
+  for (const c of CASES) if (c.ctx?.owners) expect(c.ctx.owners.length, c.id).toBe(c.ctx.list);
+});

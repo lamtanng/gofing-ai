@@ -51,7 +51,7 @@ async function play(c: Case): Promise<Row> {
   const llm: LlmLike = { call: async (req) => { const r = await client.call(req); raw.push(safe(r.ok ? r.text : `ERROR ${r.error}`)); return r; } };
   const text = scrubPii(c.text).text;
   // The same screen state the app would send: listings shown, the open one, and Saturday's viewing when a card waits or is confirmed.
-  const state: ScreenState = { list: c.ctx?.list ?? 0, ...(c.ctx?.focus && { focus: c.ctx.focus }), ...(c.ctx?.booking && { card: 'T7 19/12 10:00' }), ...(c.ctx?.booked && { booked: 'T7 19/12 10:00' }) };
+  const state: ScreenState = { list: c.ctx?.list ?? 0, ...(c.ctx?.focus && { focus: c.ctx.focus }), ...(c.ctx?.booking && { card: 'T7 19/12 10:00' }), ...(c.ctx?.booked && { booked: 'T7 19/12 10:00' }), ...(c.ctx?.owners && { owners: c.ctx.owners }) };
   const { output, source } = await runNlu(llm, { text, briefSummary: c.ctx?.brief ?? '', recent: c.ctx?.recent ?? [], state });
   const final = reconcile(output, text, { lastResults: listingIds.slice(0, c.ctx?.list ?? 0), listingIds, places: seed.places, booking: !!c.ctx?.booking }).nlu;
   const values = Object.fromEntries(normalizePatch(final, NOW, seed.places).items.map((i) => [i.key, i.value]));

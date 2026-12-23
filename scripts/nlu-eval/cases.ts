@@ -15,6 +15,8 @@ const OPEN: Ctx = { ...LIST, focus: 2, recent: ['căn thứ 2 đi'] };
 const BOOKING: Ctx = { ...LIST, focus: 2, booking: true, brief: `${LIST.brief}; date=2026-12-19(c)`, recent: ['đặt lịch căn 2 thứ 7 nha'] };
 /** …and the viewing of the second one is confirmed. */
 const BOOKED: Ctx = { ...LIST, focus: 2, booked: true, recent: ['đặt lịch căn 2 thứ 7 nha'] };
+/** …with the owners the app tells the model about (two listings of one owner). */
+const OWNED: Ctx = { ...LIST, owners: ['Anh Phúc', 'Chị Lan', 'Chị Lan'] };
 /** …and a place to measure from is already known. */
 const PLACED: Ctx = { ...LIST, brief: `${LIST.brief}; landmark=P01(c)` };
 
@@ -97,6 +99,11 @@ export const CASES: Case[] = [
   fresh('ask_listing_info', 1, 'căn 2 có ban công không vậy', { intent: ['ask_listing_info'], refs: [1], noGoals: ['search', 'book'] }, LIST),
   fresh('ask_listing_info', 2, 'tiền điện nước căn đầu tính sao', { intent: ['ask_listing_info'], refs: [0], noGoals: ['search'] }, LIST),
   fresh('ask_listing_info', 3, 'căn thứ ba có máy giặt riêng chưa', { intent: ['ask_listing_info'], refs: [2], noGoals: ['search'] }, LIST),
+  // a listing named by its owner (the model is told the owners), and a question asked of the whole list
+  dev('ask_listing_info', 4, 'căn 2pn bình thạnh của a Phúc có cho nuôi pet k', { intent: ['ask_listing_info'], refs: [0], noGoals: ['search', 'book'], noKeys: ['areas', 'bedrooms', 'pet'] }, OWNED),
+  dev('ask_listing_info', 5, 'căn nào cho nuôi thú cưng nữa?', { intent: ['ask_listing_info'], goals: ['list'], noGoals: ['search'], noKeys: ['pet'] }, { ...OPEN, owners: OWNED.owners }),
+  fresh('ask_listing_info', 4, 'bên chị Lan có chỗ để xe không', { intent: ['ask_listing_info'], refs: [1, 2], noGoals: ['search', 'book'] }, OWNED),
+  fresh('ask_listing_info', 5, 'mấy căn này căn nào có thang máy', { intent: ['ask_listing_info'], goals: ['list'], noGoals: ['search'] }, LIST),
 
   // ---- smalltalk: nothing to do with finding a home ----
   dev('smalltalk', 1, 'bạn là ai á', { intent: ['smalltalk'], noGoals: ['search'] }),
