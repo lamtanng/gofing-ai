@@ -1,0 +1,45 @@
+import { createCachedLlm } from './cachedLlm';
+import { runNlu } from './nlu';
+import { NLU_SYSTEM } from './prompts';
+import { llmFailing, llmReturning } from './testkit';
+
+const validNluJson = JSON.stringify({ intent: 'search', goals: ['search'], patch: [{ key: 'areas', raw: 'Bình Thạnh', mode: 'explicit' }], refs: [], places_raw: [], vague: [] });
+const I = { text: 'tìm nhà Bình Thạnh 2pn', briefSummary: '', recent: [] as string[] };
+
+// plan cases
+test('nlu invalid twice → rule fallback, 2 calls logged (second retry_of first)', async () => {
+  const l = llmReturning(['oops', 'still bad']);
+  const r = await runNlu(l, I);
+  expect(r.source).toBe('rule'); expect(r.call_ids).toHaveLength(2);
+  expect(l.reqs[1]).toMatchObject({ retry_of: 'C1', max_tokens: 300 });
+  expect(r.output.patch.map((p) => p.key)).toEqual(expect.arrayContaining(['areas', 'bedrooms']));
+});
+test('identical nlu input → cache hit, no new call, hit counted', async () => {
+  const inner = llmReturning([validNluJson]); let hits = 0;
+  const l = createCachedLlm(inner, () => hits++);
+  await runNlu(l, I); const n = inner.reqs.length; const r = await runNlu(l, I);
+  expect(inner.reqs.length).toBe(n); expect(hits).toBe(1); expect(r.call_ids).toEqual([]); expect(r.source).toBe('model');
+});
+
+// edge cases
+test('valid output on first try → model source, prompt shape', async () => {
+  const l = llmReturning(['```json\n' + validNluJson + '\n```']);
+  const r = await runNlu(l, { text: 'tìm nhà Bình Thạnh', briefSummary: 'areas=Quận 3', recent: ['trước đó'] });
+  expect(r).toMatchObject({ source: 'model', call_ids: ['C1'] });
+  expect(l.reqs[0]).toMatchObject({ agent: 'nlu', purpose: 'nlu', system: NLU_SYSTEM, max_tokens: 200, json: true });
+  expect(l.reqs[0].user).toMatch(/^<data>.*<\/data>$/s); expect(l.reqs[0].user).toContain('areas=Quận 3');
+});
+test('schema-invalid JSON (unknown brief key) counts as invalid', async () => {
+  const bad = JSON.stringify({ ...JSON.parse(validNluJson), patch: [{ key: 'salary', raw: 'x', mode: 'explicit' }] });
+  expect((await runNlu(llmReturning([bad, bad]), I)).source).toBe('rule');
+});
+test('provider error → rule fallback at once (no retry)', async () => {
+  const l = llmFailing();
+  const r = await runNlu(l, I);
+  expect(r).toMatchObject({ source: 'rule', call_ids: ['E1'] }); expect(l.reqs).toHaveLength(1);
+});
+test('user text is truncated and recent capped before going to the model', async () => {
+  const l = llmReturning([validNluJson]);
+  await runNlu(l, { text: 'a'.repeat(5000), briefSummary: '', recent: ['1', '2', '3', '4', '5'] });
+  expect(l.reqs[0].user.length).toBeLessThan(1500); expect(l.reqs[0].user).not.toContain('"1"');
+});
