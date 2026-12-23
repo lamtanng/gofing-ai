@@ -28,3 +28,6 @@ test('empty lists and the mode may be left out; an intent is still required', ()
     .toEqual({ intent: 'book', goals: [], patch: [{ key: 'viewing_date', raw: 'ba bữa nữa', plain: '3 ngày nữa', mode: 'explicit' }], refs: [{ raw: 'căn đó' }], places_raw: [], vague: [] });
   expect(NluOutputSchema.safeParse({ goals: ['search'] }).success).toBe(false);
 });
+test('ask_slots and ask_distance are intents of their own', () => {
+  for (const intent of ['ask_slots', 'ask_distance']) expect(NluOutputSchema.safeParse({ intent }).success).toBe(true);
+});
