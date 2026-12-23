@@ -997,3 +997,11 @@ test('another day without a free slot: the confirmed viewing is said to remain',
   const r = await withNlu({ intent: 'book', patch: [{ key: 'viewing_date', raw: 'chủ nhật', mode: 'explicit' }] }).handleTurn({ text: 'cho mình qua chủ nhật nha' });
   expect(questionOf(r.blocks).id).toBe('best_no_slot:L002'); expect(JSON.stringify(r.blocks)).toMatch(/T7 19\/12 10:00 đã xác nhận vẫn còn/);
 });
+test('booking another listing leaves the waiting message of a booked one alone; only one viewing waits at a time', async () => {
+  const { m } = await bookFirst(true); // L002 booked, its message not sent yet
+  const r = await withNlu({ intent: 'book', refs: [{ raw: 'căn hai', index: 1 }], patch: [{ key: 'viewing_date', raw: 'chủ nhật', mode: 'explicit' }] }).handleTurn({ text: 'đặt thêm căn hai chủ nhật nha' });
+  expect(bookCardOf(r.blocks).params.listing_id).toBe('L006'); expect(gate.execute(m.id, m.token).ok).toBe(true);
+  const again = await withNlu({ intent: 'book', refs: [{ raw: 'căn hai', index: 1 }], patch: [{ key: 'viewing_date', raw: 'thứ 2', mode: 'explicit' }] }).handleTurn({ text: 'thôi căn hai qua thứ 2 nha' });
+  expect(gate.listPending().filter((c) => c.action === 'book_viewing')).toHaveLength(1); expect(gate.listPending().filter((c) => c.action === 'send_message')).toHaveLength(1);
+  expect(bookCardOf(again.blocks).params.slot).toBe('2026-12-21T18:30:00+07:00');
+});

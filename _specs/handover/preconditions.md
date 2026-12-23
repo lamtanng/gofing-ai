@@ -12,11 +12,12 @@
 | Nhờ soạn tin khi có thẻ lịch chờ → mất thẻ lịch | Hiện lại cả hai thẻ |
 | Hai lịch trùng giờ không ai báo | `clashOf`: tự chọn slot khác nếu có, không thì cảnh báo |
 | Hỏi quãng đường khi chưa có danh sách → liệt kê 22 căn bất kỳ | Nói cần danh sách |
+| Đặt lịch căn khác → huỷ âm thầm tin nhắn đang chờ của căn đã đặt | Chỉ huỷ thẻ lịch cũ và tin của chính căn đó |
 | Đổi ngày thì vẫn bị buộc theo giờ của ngày cũ | Giờ cũ chỉ là ưu tiên |
 
 **Interface:** `NEEDS`, `firstUnmet(action, facts)`; `ExecuteFailure` thêm `listing_unavailable`, `slot_unavailable`; `Turn.when`.
 
-**Test:** server+shared 910/910, web 69/69, typecheck sạch; `MOCK=1` 50 hành trình 18/50, 0 vi phạm cổng loại.
+**Test:** server+shared 911/911, web 69/69, typecheck sạch; `MOCK=1` 50 hành trình 18/50, 0 vi phạm cổng loại.
 
 **Hạn chế**
 - Chưa huỷ hoặc dời được lịch đã xác nhận; app tạo thẻ mới và nhắc lịch cũ còn.

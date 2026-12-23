@@ -267,7 +267,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   /** Create the booking card and (optionally) the linked message card. Older pending cards are cancelled. */
   function createCards(t: Turn, listingId: string, slot: string, messageTemplate: string | null): ConfirmationCard[] {
-    for (const c of d.gate.listPending()) d.gate.cancel(c.id);
+    // One viewing waits at a time (its message goes with it). A message to another owner does not depend on this one: it stays.
+    for (const c of d.gate.listPending()) if (c.action === 'book_viewing' || c.params.listing_id === listingId) d.gate.cancel(c.id);
     const slots = slotsOf(listingId, slot.slice(0, 10));
     const book = d.tools['gate.createConfirmation'].run({ action: 'book_viewing', params: { listing_id: listingId, slot }, options: { slots } }) as ConfirmationCard;
     const cards = [book];
