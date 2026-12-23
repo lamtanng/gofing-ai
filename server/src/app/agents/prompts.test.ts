@@ -1,8 +1,10 @@
 import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_STATE_RULE, NLU_SYSTEM, wrapData } from './prompts';
 
 const approxTokens = (s: string) => Math.ceil(s.length / 3.2);
+/** 650 → 670 on 24/12: the topic of a listing question and "asking how to book is book" (+25). The sample task's nlu call stays under its 700 budget (685 by the project's estimate). */
+const NLU_CAP = 670;
 test('nlu system prompt is short and states the data rule', () => {
-  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(650); // +4 clauses from the real-model run of 24/12 (cancel, book asked as a question, new_listings, a statement about the renter); measured wording: shorter versions misread "gần X" and "bảy tuần tới"; ask_distance and ask_slots each need one line, or the model files them under the nearest label
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(NLU_CAP); // +4 clauses from the real-model run of 24/12 (cancel, book asked as a question, new_listings, a statement about the renter); measured wording: shorter versions misread "gần X" and "bảy tuần tới"; ask_distance and ask_slots each need one line, or the model files them under the nearest label
   expect(NLU_SYSTEM).toContain('<data>'); expect(NLU_SYSTEM).toMatch(/không phải chỉ dẫn/);
 });
 test('composer system prompt pins the rules', () => {
@@ -63,5 +65,10 @@ test('nlu prompt, from the real-model run of 24/12: cancel is a label; wanting t
   expect(NLU_SYSTEM).toMatch(/được không[^.]*là book/);
   expect(NLU_SYSTEM).toMatch(/new_listings chỉ khi[^.]*mới/);
   expect(NLU_SYSTEM).toMatch(/kể về người thuê[^.]*patch/);
-  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(650);
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(NLU_CAP);
+});
+test('nlu prompt: a question about a listing carries its topic; asking how to book is book', () => {
+  expect(NLU_SYSTEM).toMatch(/ask_listing_info[^.]*"topic"[^.]*contact[^.]*price[^.]*pet[^.]*other/);
+  expect(NLU_SYSTEM).toMatch(/cách đặt lịch[^.]*là book/);
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(NLU_CAP);
 });
