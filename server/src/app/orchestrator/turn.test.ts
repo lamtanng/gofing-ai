@@ -163,3 +163,10 @@ test('plan subtasks carry the tokens of their model calls (S1 = nlu, compose = c
   const tok = (agent: string) => p.subtasks.find((s) => s.agent === agent)!.tokens_used;
   expect(tok('model:nlu')).toBe(110); expect(tok('model:composer')).toBe(110);
 });
+test('new session cancels pending confirmation cards (spec §17.7) but keeps bookings and brief', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  o.newSession();
+  expect(gate.listPending()).toEqual([]);
+  expect(gate.execute(book.id, book.token)).toEqual({ ok: false, reason: 'cancelled' });
+  expect(briefRepo.load('R1').areas).toBeDefined();
+});

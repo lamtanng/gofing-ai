@@ -468,7 +468,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
   return {
     handleTurn,
     /** Short-term context resets; the Brief (long-term memory) is kept. */
-    newSession() { const v = d.viewer(); sessions.create(v.user_id, d.clock().toISOString()); },
+    newSession() {
+      const v = d.viewer();
+      for (const c of d.gate.listPending()) d.gate.cancel(c.id); // §17.7: pending cards belong to the old conversation
+      sessions.create(v.user_id, d.clock().toISOString());
+    },
     /** Prompt cache must be dropped on import, reset and model change. */
     clearCache() { llm.clear(); },
     sessions, briefs, plans, commits,
