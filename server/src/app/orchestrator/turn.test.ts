@@ -58,7 +58,10 @@ test('sample task end-to-end in mock mode', async () => {
 });
 test('no full phone or description in any response or llm prompt', async () => {
   const r = await o.handleTurn({ text: SAMPLE });
-  expect(JSON.stringify(r)).not.toMatch(/(?<!\d)0\d{9}(?!\d)/);
+  // Card ids and tokens are random UUIDs: about 1 run in 50 one of them holds ten digits in a row that start with 0.
+  const noIds = JSON.stringify(r).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '');
+  expect(cardsOf(r.blocks).length).toBeGreaterThan(0); expect(noIds).not.toContain(cardsOf(r.blocks)[0].token);
+  expect(noIds).not.toMatch(/(?<!\d)0\d{9}(?!\d)/);
 });
 test('nothing is booked without confirmation', async () => {
   await o.handleTurn({ text: SAMPLE }); expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(0);
