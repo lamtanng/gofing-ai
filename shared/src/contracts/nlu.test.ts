@@ -39,3 +39,4 @@ test('a reference says how the listing is pointed at; an unknown way is dropped 
   const odd = NluOutputSchema.parse({ intent: 'select', refs: [{ raw: 'căn này', by: 'nearest', owner: 7 }] });
   expect(odd.refs).toEqual([{ raw: 'căn này' }]);
 });
+test('cancel is an intent of its own', () => { expect(NluOutputSchema.safeParse({ intent: 'cancel' }).success).toBe(true); });
