@@ -29,6 +29,7 @@ function weekdayOf(date: string): number {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
+const exists = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
 const monIdx = (weekday: number) => (weekday + 6) % 7; // Monday = 0 … Sunday = 6
 
 const WD_LONG = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
@@ -55,6 +56,19 @@ const RANGES: Record<Period, [string, string]> = {
 };
 
 const TIME_RE = /(?<![\d.,])(\d{1,2})\s*(?:h|g|gio)\s*(\d{2})?(?![a-z\d])/;
+const COLON_RE = /(?<![\d.,:])(\d{1,2}):(\d{2})(?![\d:])/; // 18:00
+const HALF_RE = /(?<![\d.,])(\d{1,2})\s*(?:(?:h|g|gio)\s*)?ruoi(?![a-z])/; // 9 rưỡi
+const LESS_RE = /(?<![\d.,])(\d{1,2})\s*(?:h|g|gio)\s*kem\s*(\d{1,2})(?!\d)/; // 2h kém 15
+
+/** Hour, minutes and minutes to subtract of the first clock time in folded text. */
+function clockOf(f: string): { hh: number; mm: number; less: number } | null {
+  const less = LESS_RE.exec(f);
+  if (less) return { hh: Number(less[1]), mm: 0, less: Number(less[2]) };
+  const half = HALF_RE.exec(f);
+  if (half) return { hh: Number(half[1]), mm: 30, less: 0 };
+  const t = COLON_RE.exec(f) ?? TIME_RE.exec(f);
+  return t ? { hh: Number(t[1]), mm: t[2] ? Number(t[2]) : 0, less: 0 } : null;
+}
 
 /**
  * "sáng" (morning) vs "sang" (to: "đổi sang thứ 3"). Without the accent it is a morning only when the whole text is
@@ -93,6 +107,16 @@ function resolveDate(lower: string, f: string, now: Date): { date?: string; alt_
     return { date: sat, alt_date: addDays(sat, 1), vague: true };
   }
 
+  // A calendar date says more than a weekday next to it ("thứ 7 26/12"). One that does not exist (31/2) is no date at all.
+  const dm = /(?<![\d/-])(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{4}))?|-(\d{1,2})-(\d{4})|\s*thang\s*(\d{1,2})(?:\s*nam\s*(\d{4}))?)(?![\d/-])/.exec(f);
+  if (dm) {
+    const d = Number(dm[1]), m = Number(dm[2] ?? dm[4] ?? dm[6]), year = dm[3] ?? dm[5] ?? dm[7];
+    const y = year ? Number(year) : ymd(p.y, m, d) < today ? p.y + 1 : p.y;
+    return exists(y, m, d) ? { date: ymd(y, m, d), vague: false } : { vague: false };
+  }
+  const inDays = /(?<!\d)(\d{1,3})\s*ngay\s*nua\b/.exec(f);
+  if (inDays) return { date: addDays(today, Number(inDays[1])), vague: false };
+
   const wd = /\b(?:thu\s*(2|3|4|5|6|7|hai|ba|tu|nam|sau|bay)|t([2-7])|(chu nhat|cn))\b(?:\s*(nay|tuan sau|tuan toi))?/.exec(f);
   const en = wd ? null : /\b(next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.exec(f); // mixed-language chat
   if (wd || en) {
@@ -108,13 +132,13 @@ function resolveDate(lower: string, f: string, now: Date): { date?: string; alt_
   if (/\bngay kia\b/.test(f) || /(^|[^\p{L}])mốt([^\p{L}]|$)/u.test(lower)) return { date: addDays(today, 2), vague: false };
   if (/\b(ngay mai|mai)\b/.test(f)) return { date: addDays(today, 1), vague: false };
 
-  const dm = /(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?![\d/])/.exec(f);
-  if (dm) {
-    const d = Number(dm[1]), m = Number(dm[2]);
-    if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
-      let y = dm[3] ? Number(dm[3]) : p.y;
-      if (!dm[3] && ymd(y, m, d) < today) y += 1;
-      return { date: ymd(y, m, d), vague: false };
+  // "ngày 22": the next month (this one included) in which that day is still to come.
+  const dayOnly = /\bngay\s+(\d{1,2})(?!\d)/.exec(f);
+  if (dayOnly) {
+    const d = Number(dayOnly[1]);
+    for (let i = 0; d >= 1 && d <= 31 && i < 12; i++) {
+      const y = p.y + Math.floor((p.m - 1 + i) / 12), m = ((p.m - 1 + i) % 12) + 1;
+      if (exists(y, m, d) && ymd(y, m, d) >= today) return { date: ymd(y, m, d), vague: false };
     }
   }
   return { vague: false };
@@ -128,13 +152,13 @@ export function resolveDateTime(text: string, now: Date): DateParse | null {
   const period = periodOf(lower, f);
 
   let time: string | undefined;
-  const t = TIME_RE.exec(f);
+  const t = clockOf(f);
   if (t) {
-    let hh = Number(t[1]);
-    const mm = t[2] ? Number(t[2]) : 0;
+    let { hh } = t;
     if (hh < 12 && (period === 'afternoon' || period === 'evening')) hh += 12;
     if (hh <= 2 && period === 'noon') hh += 12;
-    if (hh <= 23 && mm <= 59) time = `${pad(hh)}:${pad(mm)}`;
+    const total = hh * 60 + t.mm - t.less;
+    if (hh <= 23 && t.mm <= 59 && t.less <= 59 && total >= 0) time = `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
   }
   const time_range = !time && period ? RANGES[period] : undefined;
 

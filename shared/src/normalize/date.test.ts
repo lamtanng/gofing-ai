@@ -58,3 +58,13 @@ test('English day names', () => {
   expect(resolveDateTime('sunday', THU)).toMatchObject({ date: '2026-12-20', vague: false });
   expect(resolveDateTime('next monday', THU)?.date).toBe('2026-12-21');
 });
+
+// Thursday 2026-12-17 10:00 (+07:00)
+const THU17 = new Date('2026-12-17T10:00:00+07:00');
+test.each([['3 ngày nữa', '2026-12-20'], ['ngày 22', '2026-12-22'], ['ngày 5', '2027-01-05'], ['ngày 22 tháng 12', '2026-12-22'], ['20-12-2026', '2026-12-20'], ['29/2/2028', '2028-02-29'], ['14 ngày nữa', '2026-12-31']])(
+  'date %s', (t, date) => expect(resolveDateTime(t, THU17)).toMatchObject({ date, vague: false }));
+test.each(['31/2', '30/2/2027', '31/4', '31-02-2027', 'ngày 32', 'ngày 31 tháng 2', '29/2/2027'])('a day that does not exist is not a date: %s', (t) => expect(resolveDateTime(t, THU17)?.date).toBeUndefined());
+test('"ngày 31" means the next month that has one', () => expect(resolveDateTime('ngày 31', new Date('2027-02-10T10:00:00+07:00'))?.date).toBe('2027-03-31'));
+test.each([['18:00', '18:00'], ['8:30 sáng', '08:30'], ['9 rưỡi sáng', '09:30'], ['3h rưỡi chiều', '15:30'], ['2h kém 15 chiều', '13:45'], ['10 giờ kém 5', '09:55'], ['T7 19/12 15:30', '15:30']])(
+  'time %s', (t, time) => expect(resolveDateTime(t, THU17)?.time).toBe(time));
+test.each(['25:00', '10:75', '12 triệu rưỡi', '8-10-12 người'])('not a time or date: %s', (t) => expect(resolveDateTime(t, THU17)?.time).toBeUndefined());

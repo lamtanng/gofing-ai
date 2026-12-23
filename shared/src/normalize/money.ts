@@ -3,12 +3,12 @@ import { fold } from './text';
 export type MoneyParse = { min?: number; max?: number; approx: boolean; raw: string };
 
 const UNIT_VALUE: Record<string, number> = {
-  trieu: 1e6, tr: 1e6, cu: 1e6, m: 1e6,
+  trieu: 1e6, tr: 1e6, cu: 1e6, chai: 1e6, m: 1e6,
   toi: 1e9, ty: 1e9,
   k: 1e3, nghin: 1e3, ngan: 1e3,
 };
 // A unit must not run into a following letter ("tren", "meo", "khu") or be "m2" (area).
-const UNIT = '(trieu|tr(?![a-z])|cu(?![a-z])|m(?![2²a-z])|toi(?![a-z])|ty(?![a-z])|k(?![a-z])|nghin|ngan)';
+const UNIT = '(trieu|tr(?![a-z])|cu(?![a-z])|chai(?![a-z])|m(?![2²a-z])|toi(?![a-z])|ty(?![a-z])|k(?![a-z])|nghin|ngan)';
 const NUM = '(\\d+(?:[.,]\\d+)?)';
 // Fraction digits after a unit: attached ("12tr5") or space-separated at a phrase end ("1 tỏi 2").
 const FRAC = '(?:(\\d{1,3})(?!\\d)|\\s(\\d{1,3})(?!\\d|\\s*[a-z]))?';

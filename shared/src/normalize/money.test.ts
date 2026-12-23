@@ -43,3 +43,4 @@ test('plain VND with thousand separators or đồng', () => {
 test('"trở lên" makes it a minimum', () => expect(parseMoney('10 triệu trở lên')).toMatchObject({ min: 10_000_000 }));
 test('amount inside a longer sentence', () =>
   expect(parseMoney('tìm căn Bình Thạnh tối đa 12 triệu, 2 phòng ngủ')).toMatchObject({ max: 12_000_000 }));
+test.each([['15 chai', 15e6], ['12 chai rưỡi', 12.5e6]])('slang %s', (t, max) => expect(parseMoney(t)?.max).toBe(max));
