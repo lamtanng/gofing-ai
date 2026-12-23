@@ -9,3 +9,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 3 | Chuẩn hoá ngày giờ tiếng Việt | ✅ Xong | `npx vitest run shared/src/normalize/date.test.ts` → 31/31 | [task-03](task-03-date.md) |
 | 4 | Che SĐT + lọc PII | ✅ Xong | `npx vitest run server/src/core/privacy` → 25/25 | [task-04](task-04-privacy.md) |
 | 5 | SQLite, repos, actionGate | ✅ Xong | `npx vitest run server/src/infra` → 22/22 | [task-05](task-05-db-gate.md) |
+| 6 | listingService + nạp dữ liệu | ✅ Xong | `npx vitest run server/src/infra/listings` → 15/15 (+features 5, repo 1) | [task-06](task-06-listings.md) |
