@@ -1,0 +1,73 @@
+import type { NluOutput, Place } from '@gofind/shared/contracts';
+import { reconcile } from './reconcile';
+
+const P: Place[] = [{ id: 'P01', name: 'Chợ Bến Thành', aliases: ['quận 1'], lat: 10.77, lng: 106.69 }];
+const CTX = { lastResults: ['A1', 'B2', 'C3'], listingIds: ['A1', 'B2', 'C3', 'D4'], places: P, booking: false };
+const nlu = (o: Partial<NluOutput> = {}): NluOutput => ({ intent: 'unknown', goals: [], patch: [], refs: [], places_raw: [], vague: [], ...o });
+const rec = (text: string, o: Partial<NluOutput> = {}, ctx: Partial<typeof CTX> = {}) => reconcile(nlu(o), text, { ...CTX, ...ctx });
+const item = (r: ReturnType<typeof rec>, key: string) => r.nlu.patch.find((p) => p.key === key);
+const date = (raw: string, mode: 'explicit' | 'inferred' = 'explicit') => ({ key: 'viewing_date' as const, raw, mode });
+
+test('the listing number is read from the message, whatever index the model gave', () => {
+  const r = rec('thôi đặt lịch xem trước đi, căn 1, thứ 7', { intent: 'book', goals: ['book:ref:2', 'draft_message:best'], refs: [{ raw: 'căn 1', index: 1 }] });
+  expect(r.nlu.refs).toEqual([{ raw: 'căn 1', index: 0 }]); expect(r.nlu.goals).toEqual(['book:ref:1', 'draft_message:ref:1']);
+  expect(rec('căn đó thì sao', { refs: [{ raw: 'căn đó' }] }).nlu.refs).toEqual([{ raw: 'căn đó' }]); // nothing to read: the model's stays
+});
+test('a listing named by its id is the target, on the list or not', () => {
+  expect(rec('thôi lấy căn b2 đi', { refs: [{ raw: 'căn b2', index: 0 }] })).toMatchObject({ named: 'B2', nlu: { refs: [] } });
+  const r = rec('đặt lịch xem căn D4 thứ 7', { intent: 'book', goals: ['search', 'book:best'], refs: [{ raw: 'căn D4' }] });
+  expect(r.named).toBe('D4'); expect(r.nlu.goals).toEqual(['search', 'book:id:D4']); expect(r.nlu.refs).toEqual([]);
+});
+test('a bare number or word is never taken as a listing id', () => {
+  expect(rec('tìm nhà 2 phòng ngủ', {}, { listingIds: ['2', 'nha'] }).named).toBeUndefined();
+});
+test('a viewing day said in a booking message is explicit, even when the model missed it or called it vague', () => {
+  expect(item(rec('đặt lịch căn 1 thứ 7 luôn đi', { intent: 'book' }), 'viewing_date')).toEqual(date('thứ 7'));
+  expect(item(rec('à đổi sang chủ nhật nha', { patch: [date('chủ nhật', 'inferred')] }), 'viewing_date')).toEqual(date('chủ nhật'));
+  const r = rec('đặt lịch chủ nhật này', { intent: 'book', vague: [{ key: 'viewing_date', raw: 'chủ nhật này' }] });
+  expect(item(r, 'viewing_date')).toEqual(date('chủ nhật này')); expect(r.nlu.vague).toEqual([]);
+  expect(item(rec('chủ nhật đi', {}, { booking: true }), 'viewing_date')).toEqual(date('chủ nhật'));
+  expect(item(rec('cho em xem nhà thứ 7 nha', { intent: 'search' }), 'viewing_date')).toEqual(date('thứ 7'));
+});
+test('the model date is kept when it is a firm one of its own', () => {
+  const r = rec('không phải thứ 7 mà là chủ nhật, đặt lịch đi', { intent: 'book', patch: [date('chủ nhật', 'inferred')] });
+  expect(item(r, 'viewing_date')).toEqual(date('chủ nhật'));
+});
+test('a day in a message that is not about viewing is left alone', () => {
+  expect(item(rec('thứ 7 này mình mới lãnh lương', { intent: 'smalltalk' }), 'viewing_date')).toBeUndefined();
+  expect(item(rec('hôm nay trời đẹp ghê', { intent: 'smalltalk' }), 'viewing_date')).toBeUndefined();
+});
+test('"cuối tuần" stays a question, and a stated hour is added', () => {
+  const r = rec('đặt lịch cuối tuần này', { intent: 'book', vague: [{ key: 'viewing_date', raw: 'cuối tuần này' }] });
+  expect(item(r, 'viewing_date')).toBeUndefined(); expect(r.nlu.vague).toHaveLength(1);
+  expect(item(rec('đặt lịch căn 1 10h sáng thứ 7', { intent: 'book' }), 'viewing_time')).toMatchObject({ raw: '10h sáng', mode: 'explicit' });
+});
+test('a shortlist size is kept only when the message states it', () => {
+  expect(rec('thôi lấy Bình Thạnh đi', { goals: ['search', 'rank:1'] }).nlu.goals).toEqual(['search']);
+  expect(rec('chọn 3 căn tốt nhất', { goals: ['search', 'rank:3'] }).nlu.goals).toEqual(['search', 'rank:3']);
+  expect(rec('lọc giúp 2 căn ổn nhất', { goals: ['search', 'rank:5'] }).nlu.goals).toEqual(['search']);
+});
+test('a place the message does not name as one is dropped', () => {
+  expect(rec('căn nào gần nhất', { places_raw: ['gần nhất'] }).nlu.places_raw).toEqual([]);
+  expect(rec('thứ hai tuần tới cô qua coi nhà được hông', { places_raw: ['cô qua coi'] }).nlu.places_raw).toEqual([]);
+  expect(rec('tìm căn gần trường Marie Curie', { places_raw: ['trường Marie Curie'] }).nlu.places_raw).toEqual(['trường Marie Curie']);
+  expect(rec('so sánh quãng đường', { places_raw: ['quận 1'] }).nlu.places_raw).toEqual(['quận 1']);
+});
+test('excluded districts: read from the words; the model may only add ones the message names', () => {
+  const r = rec('ở đâu cũng được trừ Quận 7 với Thủ Đức', { patch: [{ key: 'areas', raw: 'Quận 7 với Thủ Đức', mode: 'explicit' }] });
+  expect(r.nlu.exclude_areas).toEqual(['Quận 7', 'Thủ Đức']);
+  expect(rec('Gò Vấp thì thôi nha', { exclude_areas: ['Gò Vấp', 'Quận 9'] }).nlu.exclude_areas).toEqual(['Gò Vấp']);
+});
+test('asking what is new is a new-listings request, not a search', () => {
+  const r = rec('hôm nay có gì mới cho mình không', { intent: 'search', goals: ['search'], patch: [date('hôm nay')] });
+  expect(r.nlu).toMatchObject({ intent: 'new_listings', goals: [], patch: [] });
+  const withArea = rec('Bình Thạnh có căn nào mới không', { intent: 'search', goals: ['search'], patch: [{ key: 'areas', raw: 'Bình Thạnh', mode: 'explicit' }] });
+  expect(withArea.nlu.intent).toBe('search');
+});
+test('a booking asked for in plain words has a book goal, aimed at the listing the message names', () => {
+  expect(rec('đặt lịch căn 2 thứ 7 nha', { intent: 'edit_brief' }).nlu.goals).toEqual(['book:ref:2']);
+  expect(rec('tìm nhà Gò Vấp rồi đặt lịch xem luôn', { intent: 'search', goals: ['search'] }).nlu.goals).toEqual(['search', 'book:best']);
+  expect(rec('đặt lịch căn đó', { intent: 'book', goals: ['book:ref'], refs: [{ raw: 'căn đó' }] }).nlu.goals).toEqual(['book:ref']);
+  for (const s of ['huỷ đặt lịch giúp mình', 'mình đã đặt lịch căn nào rồi', 'đừng đặt lịch vội']) expect(rec(s).nlu.goals).toEqual([]);
+  expect(rec('đặt lịch xem nhà có mất phí không', { intent: 'smalltalk' }).nlu.goals).toEqual([]);
+});
