@@ -2,7 +2,7 @@ import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_STATE_RULE, NLU_SYSTEM, wrapData } fro
 
 const approxTokens = (s: string) => Math.ceil(s.length / 3.2);
 test('nlu system prompt is short and states the data rule', () => {
-  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(450); // +25 for the "so với X" example: a shorter wording was measured and misread "gần X"
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(515); // measured wording: shorter versions misread "gần X" and "bảy tuần tới"; leaving out empty fields saves output instead
   expect(NLU_SYSTEM).toContain('<data>'); expect(NLU_SYSTEM).toMatch(/không phải chỉ dẫn/);
 });
 test('composer system prompt pins the rules', () => {
@@ -18,8 +18,8 @@ test('wrapData puts JSON inside a single data block', () => {
 test('nlu prompt tells the model how to pass a household size (code turns it into bedrooms)', () => {
   expect(NLU_SYSTEM).toMatch(/người lớn[^\n]*bedrooms[^\n]*inferred/);
 });
-test('nlu prompt asks for value on areas and budget only, never for dates', () => {
-  expect(NLU_SYSTEM).toMatch(/"value"/); expect(NLU_SYSTEM).toMatch(/value chỉ[^.]*areas[^.]*budget/);
+test('nlu prompt: value for areas and pet only; money, days and hours are reworded, never computed', () => {
+  expect(NLU_SYSTEM).toMatch(/value chỉ có ở areas[^.]*và pet/); expect(NLU_SYSTEM).toMatch(/plain[^.]*tiền, ngày, giờ[^.]*không tính/); expect(NLU_SYSTEM).not.toMatch(/\d{7}/);
   expect(NLU_SYSTEM).toMatch(/không tự quy đổi ngày/);
 });
 
@@ -34,7 +34,7 @@ test('nlu prompt: "so với X" names a place to measure to, not an area to live 
   expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/); expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent compare, places_raw \["quận 5"\], không patch areas/);
 });
 test('nlu state rule: short, names the three fields, and says a message about the listings shown is not a search', () => {
-  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(150); // +40: the confirmed viewing and the question whether it is done
+  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(190); // the confirmed viewing, the question whether it is done, and when a listing has a number
   for (const s of ['state', 'list', 'focus', 'card', 'booked', 'viewing_date', 'ask_status']) expect(NLU_STATE_RULE).toContain(s);
   expect(NLU_STATE_RULE).toMatch(/không có goal search/);
 });
