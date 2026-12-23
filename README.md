@@ -104,7 +104,7 @@ npm run dev -w web             # giao diện dev, chạy ở terminal khác
 ```bash
 export LLM_BASE_URL=<url> LLM_MODEL=<model> LLM_API_KEY=<key>
 node --import tsx scripts/journeys/run.ts    # 50 hành trình nhiều lượt
-node --import tsx scripts/nlu-eval/run.ts    # 89 câu có đáp án
+node --import tsx scripts/nlu-eval/run.ts    # 93 câu có đáp án
 ```
 
 Hai lệnh này giãn cách các lần gọi để tránh bị chặn; thêm `MOCK=1` để chạy không cần key. **Thử với 5.000 tin:** nạp `data/realistic.json` bằng nút Nạp JSON.
