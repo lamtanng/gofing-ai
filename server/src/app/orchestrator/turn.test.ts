@@ -848,3 +848,39 @@ test('"căn đó" is the listing in focus, or the only one on screen', async () 
   briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: 'tìm căn Thủ Đức 2 phòng ngủ tối đa 8 triệu' });
   expect(listingsOf((await that()).blocks).map((l: any) => l.id)).toEqual(['L023']);
 });
+
+// ---- questions and their buttons come from what is really there ----
+const labels = (q: any) => q.options.map((x: any) => x.label);
+test('"10 hay 13 triệu" offers both amounts and the saved one; each button applies its amount', async () => {
+  for (const [label, value] of [['10 triệu', 10e6], ['13 triệu', 13e6], ['Giữ 15 triệu', 15e6]] as const) {
+    briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: SEARCH });
+    const q = questionOf((await o.handleTurn({ text: 'mình phân vân ngân sách 10 hay 13 triệu' })).blocks);
+    expect(labels(q)).toEqual(['10 triệu', '13 triệu', 'Giữ 15 triệu']); for (const a of ['10 triệu', '13 triệu', '15 triệu']) expect(q.text).toContain(a);
+    await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options.find((x: any) => x.label === label).value } });
+    expect(briefRepo.load('R1').budget_max_vnd).toMatchObject({ value, status: 'confirmed' });
+  }
+});
+test('"cuối tuần": only weekend days with a free slot are offered; none → says so and offers the other days', async () => {
+  const weekend = async (list: string, id: string) => {
+    briefRepo.save('R1', {}); o.newSession(); const at = listingsOf((await o.handleTurn({ text: list })).blocks).findIndex((l: any) => l.id === id);
+    return withNlu({ intent: 'book', goals: ['book:ref'], refs: [{ raw: `căn ${at + 1}`, index: at }], patch: [{ key: 'viewing_date', raw: 'cuối tuần này', mode: 'explicit' }] }).handleTurn({ text: `đặt lịch xem căn ${at + 1} cuối tuần này` });
+  };
+  const one = await weekend(PN_LIST, 'L002'); // 19/12 (Saturday), 22/12
+  expect(labels(questionOf(one.blocks))).toEqual(['T7 19/12']); expect(cardsOf(one.blocks)).toEqual([]); expect(textOf(one.blocks)).toMatch(/L002 chỉ còn lịch trống T7 19\/12/);
+  const two = await weekend('tìm căn Quận 7 2 phòng ngủ tối đa 12 triệu', 'L018'); // 19, 20, 27/12
+  expect(labels(questionOf(two.blocks))).toEqual(['T7 19/12', 'CN 20/12']);
+  const none = await weekend('tìm căn Gò Vấp 2 phòng ngủ tối đa 9 triệu nuôi chó', 'L024'); // 21, 22/12
+  expect(textOf(none.blocks)).toMatch(/L024 không còn lịch trống cuối tuần này/); expect(labels(questionOf(none.blocks))).toEqual(['T2 21/12', 'T3 22/12']);
+});
+test('budget buttons are prices of the homes in the chosen area', async () => {
+  const q = questionOf((await o.handleTurn({ text: 'tìm căn 2 phòng ngủ ở Gò Vấp' })).blocks);
+  expect(q.id).toBe('missing_required:budget_max_vnd'); expect(labels(q)).toEqual(['8,5 triệu', '8,8 triệu', '8,9 triệu']);
+});
+test('among several missing criteria, the question that rules out most homes comes first', async () => {
+  // Quận 3: one home with 1 bedroom, one with 2, at 8,5 and 11 million; Bình Thạnh: nearly all have 2 bedrooms.
+  expect(questionOf((await o.handleTurn({ text: 'tìm nhà' })).blocks).id).toBe('missing_required:areas');
+  expect(questionOf((await o.handleTurn({ text: 'tìm nhà ở Bình Thạnh' })).blocks).id).toBe('missing_required:budget_max_vnd');
+  const same = data.listings.filter((l: any) => l.id === 'L020' || l.id === 'L011').map((l: any) => ({ ...l, price_vnd: 9e6 }));
+  importDataset(svc, { listings: same }, 'append', { onReplace() {} }); briefRepo.save('R1', {}); o.newSession();
+  expect(questionOf((await o.handleTurn({ text: 'tìm nhà ở Quận 3' })).blocks).id).toBe('missing_required:bedrooms');
+});
