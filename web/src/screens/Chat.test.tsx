@@ -143,3 +143,59 @@ test('after a confirm, what the server says was done is added to the chat', asyn
   expect(await screen.findByText('Đã đặt lịch xem T001 lúc T7 10/01 09:00.')).toBeTruthy();
   expect(screen.getByText('Đã thực hiện')).toBeTruthy();
 });
+
+test('an empty chat offers examples that send themselves', async () => {
+  const api = mockApi({ chat: () => reply([{ type: 'text', text: 'ok' }]) });
+  chat(api);
+  const example = screen.getByRole('button', { name: 'Có căn nào mới không?' });
+  fireEvent.click(example);
+  await screen.findByText('ok');
+  expect(api.chat).toHaveBeenCalledWith({ text: 'Có căn nào mới không?' });
+  expect(screen.queryByRole('button', { name: 'Có căn nào mới không?' })).toBeNull();
+});
+
+test('Enter sends, Shift+Enter and an unfinished Vietnamese composition do not', async () => {
+  const api = mockApi({ chat: () => reply([]) });
+  chat(api);
+  const box = screen.getByLabelText('Tin nhắn');
+  fireEvent.change(box, { target: { value: 'tìm nhà' } });
+  fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+  fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+  expect(api.chat).not.toHaveBeenCalled();
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(api.chat).toHaveBeenCalledTimes(1));
+});
+
+test('listings are numbered; booking from one names it by id; a home that already has a card has no button', async () => {
+  const items = [listing(), listing({ id: 'T002', title: 'Căn hai' })];
+  const api = mockApi({ chat: () => reply([{ type: 'listings', items }, { type: 'confirmation', card: bookingCard() }]) });
+  chat(api);
+  await send('tìm nhà');
+  expect(await screen.findByText('Căn 2')).toBeTruthy();
+  const book = screen.getAllByRole('button', { name: /^Đặt lịch xem/ });
+  expect(book).toHaveLength(1);
+  fireEvent.click(book[0]!);
+  await waitFor(() => expect(api.chat).toHaveBeenLastCalledWith({ text: 'Đặt lịch xem căn T002' }));
+});
+
+test('dismissing a booking also closes the message that depended on it', async () => {
+  const api = mockApi({ chat: () => reply([{ type: 'confirmation', card: bookingCard() }, { type: 'confirmation', card: messageCard() }]) });
+  chat(api);
+  await send('đặt lịch');
+  await screen.findByLabelText('Khung giờ');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Bỏ qua' })[0]!);
+  expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull();
+});
+
+test('cards waiting for the user are announced next to the input until they are dealt with', async () => {
+  const api = mockApi({ chat: () => reply([{ type: 'confirmation', card: bookingCard() }, { type: 'confirmation', card: messageCard() }]) });
+  chat(api);
+  await send('đặt lịch');
+  const jump = await screen.findByRole('button', { name: '2 thẻ chờ bạn xác nhận' });
+  const seen = vi.fn();
+  Element.prototype.scrollIntoView = seen;
+  fireEvent.click(jump);
+  expect(seen).toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Bỏ qua' })[0]!);
+  expect(screen.queryByRole('button', { name: /chờ bạn xác nhận/ })).toBeNull();
+});

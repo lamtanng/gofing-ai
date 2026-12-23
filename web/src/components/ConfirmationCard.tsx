@@ -25,6 +25,8 @@ const TITLES: Record<Card['action'], string> = {
 
 type Props = {
   card: Card;
+  /** title of the listing the card is about */
+  title?: string;
   /** the linked booking has not been executed yet */
   waitingOnBooking?: boolean;
   onSave: (patch: ConfirmationPatch) => Promise<unknown>;
@@ -38,7 +40,7 @@ export function ConfirmationCard(props: Props) {
   return <CardBody key={`${props.card.id}:${props.card.token}`} {...props} />;
 }
 
-function CardBody({ card, waitingOnBooking, onSave, onExecute, onReload, onDismiss }: Props) {
+function CardBody({ card, title, waitingOnBooking, onSave, onExecute, onReload, onDismiss }: Props) {
   const [draft, setDraft] = useState<ConfirmationPatch>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -66,41 +68,43 @@ function CardBody({ card, waitingOnBooking, onSave, onExecute, onReload, onDismi
 
   const pending = card.status === 'pending';
   return (
-    <div className="panel space-y-2 border-emerald-300" data-testid={card.id}>
-      <h4 className="font-semibold">{TITLES[card.action]}</h4>
-      <p className="text-xs text-slate-500">Tin {String(card.params.listing_id)}</p>
+    <div className={`space-y-3 rounded-xl border bg-white p-4 ${pending ? 'border-emerald-600' : 'border-slate-200'}`} data-testid={card.id}>
+      <div>
+        <h4 className="font-semibold">{TITLES[card.action]}</h4>
+        <p className="text-sm text-slate-600">{title ? `${title} · ` : ''}{String(card.params.listing_id)}</p>
+      </div>
 
       {card.action === 'book_viewing' && (
         <>
           <label className="block text-sm">
-            <span className="mr-2">Khung giờ</span>
-            <select aria-label="Khung giờ" className="field" value={value('slot')} disabled={!pending || busy || !editable('slot')}
+            <span className="mb-1 block text-slate-600">Khung giờ</span>
+            <select aria-label="Khung giờ" className="field w-full font-medium sm:w-auto" value={value('slot')} disabled={!pending || busy || !editable('slot')}
               onChange={(e) => setDraft({ ...draft, slot: e.target.value })}>
               {slots.map((s) => <option key={s} value={s}>{slotLabel(s)}</option>)}
             </select>
           </label>
           <label className="block text-sm">
-            Ghi chú
+            <span className="mb-1 block text-slate-600">Ghi chú (không bắt buộc)</span>
             <input aria-label="Ghi chú" className="field w-full" maxLength={200} value={value('note')} disabled={!pending || busy || !editable('note')}
               onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
           </label>
         </>
       )}
       {card.action === 'send_message' && (
-        <textarea aria-label="Nội dung tin nhắn" className="field w-full" rows={4} maxLength={1000} value={value('text')}
+        <textarea aria-label="Nội dung tin nhắn" className="field w-full" rows={3} maxLength={1000} value={value('text')}
           disabled={!pending || busy || !editable('text')} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
       )}
 
-      {card.status === 'used' && <p className="text-sm font-medium text-emerald-700">Đã thực hiện</p>}
-      {card.status === 'cancelled' && <p className="text-sm text-slate-500">Đã bỏ qua, không thực hiện.</p>}
+      {card.status === 'used' && <p className="tag tag-ok">Đã thực hiện</p>}
+      {card.status === 'cancelled' && <p className="tag tag-info">Đã bỏ qua, không thực hiện.</p>}
       {pending && (
         <>
-          {waitingOnBooking && <p className="text-xs text-amber-800">Cần xác nhận đặt lịch trước khi gửi tin.</p>}
-          {dirty && <p className="text-xs text-amber-800">Lưu thay đổi trước khi xác nhận.</p>}
-          <div className="flex gap-2">
-            <button className="btn" disabled={busy || !dirty} onClick={() => run(() => onSave(changes))}>Lưu thay đổi</button>
-            <button className="btn-primary" disabled={busy || dirty} onClick={() => run(onExecute)}>Xác nhận</button>
-            <button className="btn" disabled={busy} onClick={onDismiss}>Bỏ qua</button>
+          {waitingOnBooking && <p className="text-sm text-amber-900">Cần xác nhận đặt lịch trước khi gửi tin.</p>}
+          {dirty && <p className="text-sm text-amber-900">Lưu thay đổi trước khi xác nhận.</p>}
+          <div className="flex flex-wrap gap-2">
+            {dirty && <button className="btn-primary" disabled={busy} onClick={() => run(() => onSave(changes))}>Lưu thay đổi</button>}
+            <button className="btn-primary" disabled={busy || dirty || waitingOnBooking} onClick={() => run(onExecute)}>Xác nhận</button>
+            <button className="btn-quiet" disabled={busy} onClick={onDismiss}>Bỏ qua</button>
           </div>
         </>
       )}
