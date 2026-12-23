@@ -777,3 +777,21 @@ test('the model is told how many listings are shown, which one is open and which
   await withNlu({ intent: 'smalltalk' }).handleTurn({ text: FREE + ' nữa' });
   expect(stateSeen()).toMatchObject({ focus: expect.any(Number), card: expect.stringMatching(/^T7 19\/12 \d\d:\d\d$/) });
 });
+
+// ---- after a confirmation ----
+test('a confirmed card is followed by a line saying what was done, kept in the transcript', async () => {
+  const [book, msg] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  expect(gate.execute(book.id, book.token).ok).toBe(true);
+  expect(textOf(o.confirmed(gate.get(book.id)!))).toMatch(new RegExp(`^Đã đặt lịch xem ${book.params.listing_id} lúc T7 19/12 \\d\\d:\\d\\d\\.$`));
+  expect(gate.execute(msg.id, msg.token).ok).toBe(true);
+  expect(textOf(o.confirmed(gate.get(msg.id)!))).toBe(`Đã gửi tin nhắn cho chủ nhà căn ${msg.params.listing_id}.`);
+  const said = o.sessions.messages(o.sessions.current('R1', NOW.toISOString()).id).slice(-2);
+  expect(said.map((m) => m.role)).toEqual(['assistant', 'assistant']);
+  expect(said[0].text).toMatch(/^Đã đặt lịch xem/); expect(said[1].text).toMatch(/^Đã gửi tin nhắn/);
+});
+test('a card that was not carried out leaves no line', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  const n = o.sessions.messages(o.sessions.current('R1', NOW.toISOString()).id).length;
+  expect(o.confirmed(gate.get(book.id)!)).toEqual([]);
+  expect(o.sessions.messages(o.sessions.current('R1', NOW.toISOString()).id)).toHaveLength(n);
+});

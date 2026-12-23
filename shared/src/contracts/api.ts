@@ -18,6 +18,9 @@ export type AssistantBlock =
   | { type: 'plan'; plan_id: string }
   | { type: 'notice'; level: 'info' | 'warn'; text: string };
 
+/** A carried-out confirmation: blocks say in the chat what was done (already saved to the transcript). */
+export type ExecuteResponse = { ok: true; result: unknown; blocks: AssistantBlock[] };
+
 export type ChatResponse = {
   turn: number;
   task_id: string;

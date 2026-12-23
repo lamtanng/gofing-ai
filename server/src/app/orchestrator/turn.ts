@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import type {
-  Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, Listing, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
+  AssistantBlock, Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, Listing, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
 } from '@gofind/shared/contracts';
 import { BRIEF_KEYS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
@@ -893,6 +893,21 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   return {
     handleTurn,
+    /**
+     * A card is carried out by the gate, outside any chat turn. This puts what was done into the conversation, so the
+     * user reads it and the transcript keeps it. A card that is not used says nothing.
+     */
+    confirmed(card: ConfirmationCard): AssistantBlock[] {
+      if (card.status !== 'used') return [];
+      const id = String(card.params.listing_id);
+      const text = card.action === 'book_viewing' ? fill(COPY.done_booked, { id, slot: slotLabel(String(card.params.slot)) })
+        : card.action === 'send_message' ? fill(COPY.done_message, { id }) : '';
+      if (!text) return [];
+      const blocks: AssistantBlock[] = [{ type: 'text', text }];
+      const at = d.clock().toISOString();
+      sessions.addMessage(sessions.current(d.viewer().user_id, at).id, 'assistant', text, blocks, at);
+      return blocks;
+    },
     /** Short-term context resets; the Brief (long-term memory) is kept. */
     newSession() {
       const v = d.viewer();
