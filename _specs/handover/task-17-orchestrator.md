@@ -116,3 +116,14 @@ Ghép mọi module thành một lượt chat, với ba yêu cầu bắt buộc c
   - "Chưa có dữ liệu địa điểm" chuyển từ notice lên đầu câu trả lời. *Vì sao:* đó là điều user hỏi. *Sai thì mất gì:* mất màu cảnh báo.
 - **Test:** `npm test` → 730/730; `npm run typecheck` sạch.
 - **Hạn chế:** khi không có model, `ruleParse` không gắn được `smalltalk` và `ask_listing_info`, nên câu chào nhận câu trả lời của `unknown`. Chưa thử với model thật.
+
+## Bổ sung lần 2 (2026-12-23): trả lời bằng chữ và khi không có kết quả
+- **Lỗi đã sửa:** đang hỏi "Bình Thạnh hay Quận 11?" mà gõ "quận 11 á" thì bị hỏi lại y hệt; tìm ra 0 căn thì chỉ báo rồi dừng (thiếu so với design §8.4).
+- **File mới:** `server/src/core/search/suggest.ts` (`suggestChanges`, `applyChanges`); `relaxQuestion` trong `core/clarify/pick.ts`.
+- **Interface đổi:** `NluOutput.answer?: number` (bắt đầu từ 1); `runNlu` nhận thêm `pending?: { question, options }`; loại câu hỏi mới `relax`, giá trị nút là `relax|<JSON các thay đổi>`, chỉ nhận giá trị server đã đưa ra.
+- **Rulings:**
+  - Khi đang hỏi mâu thuẫn hoặc gợi ý, giá trị user nêu cho tiêu chí đó ghi thẳng, không tạo mâu thuẫn mới. *Sai thì mất gì:* đổi nhầm một tiêu chí; app hiện lại kèm nút Sửa.
+  - Giá trị user nêu thắng `answer` của model nếu hai bên trái nhau. *Sai thì mất gì:* câu phủ định ("không lấy X") có thể bị hiểu là chọn X khi model gắn sai.
+  - Gợi ý giữ khu vực đứng trước gợi ý đổi khu vực; chỉ lấy nhóm cần ít thay đổi nhất. *Sai thì mất gì:* thiếu một lựa chọn, user vẫn gõ được.
+- **Test:** `npm test` → 746/746; `npm run typecheck` sạch.
+- **Hạn chế:** khi không có model, "cái mới đi" không hiểu được (`ruleParse` không có `answer`), user bấm nút hoặc nêu giá trị. `answer` mới thử bằng model giả lập.
