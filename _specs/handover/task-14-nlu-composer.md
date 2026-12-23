@@ -127,3 +127,12 @@ Toàn bộ test trong plan được giữ nguyên văn. Hai test sau được ki
 - **Câu hỏi khi có `noDataPlaces`:** dùng `COPY.no_place`.
 - **Composer:** `runComposer(cachedLlm, { top: views.map(toComposerCard), best, owner_name, ask }, { compact: budget.pressure() !== 'ok', subtask_id })`. Khi `pressure === 'exhausted'`, gọi thẳng `templateComposer` và đánh dấu subtask `degraded`.
 - **Task 18:** `createLlm({ …, mock: mockResponder })`.
+
+## Bổ sung sau khi hoàn thành (2026-12-23)
+- **Lỗi đã sửa:** "thủ đức bình thạnh" (không có dấu ngăn) chỉ giữ quận đầu. Giờ giữ mọi quận trong cụm.
+- **Interface:** `NluOutput.patch[].value?: number | string[]` (sai định dạng thì bỏ trường này, không gọi lại model); `normalizePatch` trả thêm `guessed: BriefKey[]`.
+- **Ruling (user duyệt):** model gửi kèm `value` cho khu vực và ngân sách; code đọc được `raw` thì lấy của code, không thì dùng `value` như giả định.
+  - *Vì sao:* rule không hiểu "chục triệu", "Thảo Điền".
+  - *Sai thì mất gì:* user bấm Sửa một lần; giá trị đã chốt không bị ghi đè mà được hỏi lại.
+- **Test:** `npm test` → 705/705; `npm run typecheck` sạch.
+- **Hạn chế:** code và model ra số tiền khác nhau thì lấy số của code, không hỏi lại ("10tr hoặc 12tr" → 10 triệu). Chưa thử prompt mới với model thật.
