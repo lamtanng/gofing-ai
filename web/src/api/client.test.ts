@@ -25,6 +25,7 @@ const cases: [string, (a: Api) => Promise<unknown>, string, string, unknown?][] 
   ['clear brief', (a) => a.clearBrief(), 'DELETE', '/api/brief'],
   ['edit card', (a) => a.editConfirmation('CF-1', { note: 'a' }), 'POST', '/api/confirmations/CF-1/edit', { note: 'a' }],
   ['execute card', (a) => a.executeConfirmation('CF-1', 't1'), 'POST', '/api/confirmations/CF-1/execute', { token: 't1' }],
+  ['cancel card', (a) => a.cancelConfirmation('CF-1'), 'POST', '/api/confirmations/CF-1/cancel', undefined],
   ['plan', (a) => a.getPlan('PL-1'), 'GET', '/api/plans/PL-1'],
   ['log', (a) => a.getLog(), 'GET', '/api/log'],
   ['audit', (a) => a.getAudit(), 'GET', '/api/audit'],

@@ -10,7 +10,7 @@ export function mockApi(overrides: Partial<Record<keyof Api, (...args: any[]) =>
   const defaults: Record<keyof Api, unknown> = {
     chat: { turn: 1, task_id: 'T', blocks: [], usage: { calls: 0, input_tokens: 0, output_tokens: 0 } },
     session: {}, getBrief: {}, patchBrief: {}, deleteBrief: {}, clearBrief: {}, editConfirmation: {},
-    executeConfirmation: { ok: true }, getPlan: undefined, getLog: { calls: [] }, getAudit: [],
+    executeConfirmation: { ok: true }, cancelConfirmation: {}, getPlan: undefined, getLog: { calls: [] }, getAudit: [],
     getLlmSettings: { hasKey: false }, saveLlmSettings: {}, testLlm: { ok: true }, deleteLlmSettings: {},
     importData: { listings: 0, places: 0, errors: [] }, newSession: {}, reset: {}, setRole: {}, setClock: {}, setTask: {},
   };

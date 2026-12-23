@@ -108,3 +108,14 @@ test('restores the session transcript only when asked to', async () => {
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.queryByText('câu cũ')).toBeNull();
 });
+
+test('"Bỏ qua" cancels the card on the server, not only in the browser', async () => {
+  const card = bookingCard();
+  const api = mockApi({ chat: () => reply([{ type: 'confirmation', card }]), cancelConfirmation: () => ({ ...card, status: 'cancelled' }) });
+  chat(api);
+  await send('đặt lịch ngay');
+  await screen.findByLabelText('Khung giờ');
+  fireEvent.click(button('Bỏ qua'));
+  await waitFor(() => expect(api.cancelConfirmation).toHaveBeenCalledWith(card.id));
+  expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull();
+});

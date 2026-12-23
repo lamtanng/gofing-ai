@@ -112,7 +112,11 @@ export function Chat({ restore, onShowPlan, onEditBrief }: Props) {
               await api.executeConfirmation(card.id, card.token);
               store({ ...card, status: 'used' });
             }}
-            onDismiss={() => store({ ...card, status: 'cancelled' })} />
+            onDismiss={() => {
+              // Hide at once, and cancel on the server so the card can never execute (an expired card just stays hidden).
+              store({ ...card, status: 'cancelled' });
+              api.cancelConfirmation(card.id).catch(() => {});
+            }} />
         );
       }
       case 'plan':

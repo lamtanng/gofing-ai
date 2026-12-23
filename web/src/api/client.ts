@@ -52,6 +52,8 @@ export function createApi(fetchFn: typeof fetch = (...a) => fetch(...a)) {
       return r;
     },
 
+    cancelConfirmation: (cardId: string) => request<ConfirmationCard>('POST', `/api/confirmations/${id(cardId)}/cancel`),
+
     getPlan: (planId: string) => request<Plan>('GET', `/api/plans/${id(planId)}`),
     getLog: () => request<LogView>('GET', '/api/log'),
     getAudit: () => request<AuditRow[]>('GET', '/api/audit'),
