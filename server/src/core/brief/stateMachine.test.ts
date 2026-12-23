@@ -5,10 +5,12 @@ import { briefSummary } from './summary';
 const NOW = new Date('2026-12-17T10:00:00+07:00');
 const LATER = new Date(NOW.getTime() + 3600e3);
 const ex = (key: BriefKey, value: unknown) => ({ key, value, mode: 'explicit', source: 'user_message' }) as const;
+/** The user said something, but the value is only a reading of it ("chục triệu"). */
+const guess = (key: BriefKey, value: unknown) => ({ ...ex(key, value), guess: true }) as const;
 const inf = (key: BriefKey, value: unknown) => ({ key, value, mode: 'inferred', source: 'inferred_from:m1' }) as const;
 
 const confirmed12 = applyPatch({}, [ex('budget_max_vnd', 12e6)], NOW).brief;
-const conflicted = applyPatch(confirmed12, [ex('budget_max_vnd', 15e6)], NOW).brief;
+const conflicted = applyPatch(confirmed12, [guess('budget_max_vnd', 15e6)], NOW).brief;
 const fullBrief = applyPatch({}, [
   ex('areas', ['Bình Thạnh', 'Phú Nhuận']), ex('budget_max_vnd', 12e6), ex('bedrooms', 2), ex('pet', 'cat'), inf('landmark', 'P01'),
 ], NOW).brief;
@@ -26,8 +28,21 @@ test('explicit overrides inferred without conflict', () => {
   expect(b.conflicts).toEqual([]);
   expect(b.brief.bedrooms).toMatchObject({ value: 2, status: 'confirmed' });
 });
-test('new value vs confirmed → conflict, confirmed value kept', () => {
-  const b = applyPatch(applyPatch({}, [ex('budget_max_vnd', 12e6)], NOW).brief, [ex('budget_max_vnd', 15e6)], NOW);
+test('the value stated last wins over a confirmed one, for every criterion; the old value is reported', () => {
+  for (const [key, old, now] of [['budget_max_vnd', 12e6, 15e6], ['areas', ['Bình Thạnh'], ['Gò Vấp']], ['bedrooms', 2, 3], ['pet', 'cat', 'dog'], ['size_min_m2', 50, 60],
+    ['viewing_date', '2026-12-19', '2026-12-20'], ['viewing_time', '10:00', '15:00']] as [BriefKey, unknown, unknown][]) {
+    const r = applyPatch(applyPatch({}, [ex(key, old)], NOW).brief, [ex(key, now)], LATER);
+    expect(r).toMatchObject({ changed: [key], conflicts: [], replaced: [{ key, from: old }] });
+    expect(r.brief[key]).toMatchObject({ value: now, status: 'confirmed', confirmed_at: LATER.toISOString() });
+  }
+});
+test('nothing is reported as replaced when there was no saved value, it is the same, or it was picked in a control', () => {
+  expect(applyPatch({}, [ex('bedrooms', 2)], NOW).replaced).toEqual([]);
+  expect(applyPatch(confirmed12, [ex('budget_max_vnd', 12e6)], LATER).replaced).toEqual([]);
+  expect(applyPatch(confirmed12, [{ ...ex('budget_max_vnd', 15e6), source: 'quick_reply' }], LATER).replaced).toEqual([]);
+});
+test('a guessed value vs confirmed → conflict, confirmed value kept', () => {
+  const b = applyPatch(confirmed12, [guess('budget_max_vnd', 15e6)], NOW);
   expect(b.conflicts).toEqual(['budget_max_vnd']);
   expect(b.brief.budget_max_vnd).toMatchObject({ value: 12e6, pending_conflict: { value: 15e6 } });
 });
@@ -71,9 +86,9 @@ test('areas compared as a set: same areas in another order is not a conflict', (
   expect(r).toMatchObject({ changed: [], conflicts: [] });
 });
 test('conflict keeps raw and timestamp of the new value; a later value replaces the pending one', () => {
-  const r1 = applyPatch(confirmed12, [{ ...ex('budget_max_vnd', 15e6), raw: '15 củ' }], LATER);
+  const r1 = applyPatch(confirmed12, [{ ...guess('budget_max_vnd', 15e6), raw: '15 củ' }], LATER);
   expect(r1.brief.budget_max_vnd!.pending_conflict).toEqual({ value: 15e6, raw: '15 củ', at: LATER.toISOString() });
-  const r2 = applyPatch(r1.brief, [ex('budget_max_vnd', 14e6)], LATER);
+  const r2 = applyPatch(r1.brief, [guess('budget_max_vnd', 14e6)], LATER);
   expect(r2.conflicts).toEqual(['budget_max_vnd']);
   expect(r2.brief.budget_max_vnd).toMatchObject({ value: 12e6, pending_conflict: { value: 14e6 } });
 });

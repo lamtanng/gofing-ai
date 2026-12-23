@@ -34,7 +34,7 @@ function inferredFrom(it: BriefPatchItem, at: string): BriefCriterion {
   return c;
 }
 
-type Step = { next?: BriefCriterion; conflict?: boolean };
+type Step = { next?: BriefCriterion; conflict?: boolean; replaced?: boolean };
 
 /** One transition of spec §4.2. `next` undefined = no change. */
 function step(cur: BriefCriterion | undefined, it: BriefPatchItem, at: string): Step {
@@ -49,38 +49,46 @@ function step(cur: BriefCriterion | undefined, it: BriefPatchItem, at: string): 
   // confirmed or stale: an inferred value never touches it (inferred is only an assumption).
   if (!explicit) return {};
   const same = sameValue(cur.value, it.value);
-  if (cur.status === 'stale') return { next: same ? { ...withoutPending(cur), status: 'confirmed', confirmed_at: at, updated_at: at } : confirmedFrom(it, at) };
+  if (cur.status === 'stale') return { next: same ? { ...withoutPending(cur), status: 'confirmed', confirmed_at: at, updated_at: at } : confirmedFrom(it, at), replaced: !same };
 
   // confirmed
   if (same) return cur.pending_conflict ? { next: { ...withoutPending(cur), confirmed_at: at, updated_at: at } } : {};
-  if (DIRECT_SOURCES.has(it.source)) return { next: confirmedFrom(it, at) };
+  if (!it.guess || DIRECT_SOURCES.has(it.source)) return { next: confirmedFrom(it, at), replaced: true };
   const pending: NonNullable<BriefCriterion['pending_conflict']> = { value: it.value, at };
   if (it.raw !== undefined) pending.raw = it.raw;
   const unchanged = cur.pending_conflict && sameValue(cur.pending_conflict.value, it.value);
   return { next: unchanged ? undefined : { ...cur, pending_conflict: pending }, conflict: true };
 }
 
+export type Replaced = { key: BriefKey; from: unknown };
+
 /**
  * Apply normalized patch items. Rules (spec §4.2):
  * - missing → confirmed (explicit) / inferred (inferred)
  * - inferred → confirmed only by an explicit value; inferred repeated stays inferred
- * - confirmed + different explicit value → kept, new value goes to `pending_conflict` (unless set from Brief editor / quick reply)
+ * - confirmed + different explicit value → the value stated last wins; the old one is returned in `replaced`, so the reply can
+ *   name both and offer it back
+ * - confirmed + different `guess` → kept, new value goes to `pending_conflict` (asked first)
  * - stale + explicit value → confirmed again (fresh statement)
+ * `replaced` leaves out values picked in a control (Brief editor, quick reply): the user saw the old one there.
  */
-export function applyPatch(brief: Brief, items: BriefPatchItem[], now: Date): { brief: Brief; changed: BriefKey[]; conflicts: BriefKey[] } {
+export function applyPatch(brief: Brief, items: BriefPatchItem[], now: Date): { brief: Brief; changed: BriefKey[]; conflicts: BriefKey[]; replaced: Replaced[] } {
   const at = now.toISOString();
   const out: Brief = { ...brief };
   const changed: BriefKey[] = [];
   const conflicts: BriefKey[] = [];
+  const replaced: Replaced[] = [];
   for (const it of items) {
-    const { next, conflict } = step(out[it.key], it, at);
+    const cur = out[it.key];
+    const { next, conflict, replaced: isNew } = step(cur, it, at);
+    if (isNew && !DIRECT_SOURCES.has(it.source)) replaced.push({ key: it.key, from: cur!.value });
     if (next) {
       out[it.key] = next;
       if (!changed.includes(it.key)) changed.push(it.key);
     }
     if (conflict && !conflicts.includes(it.key)) conflicts.push(it.key);
   }
-  return { brief: changed.length ? out : brief, changed, conflicts: conflicts.filter((k) => out[k]?.pending_conflict) };
+  return { brief: changed.length ? out : brief, changed, conflicts: conflicts.filter((k) => out[k]?.pending_conflict), replaced };
 }
 
 /** User said "Đúng" / "Vẫn đúng": inferred or stale → confirmed. Anything else is returned unchanged. */
