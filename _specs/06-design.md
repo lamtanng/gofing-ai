@@ -166,7 +166,7 @@ Mỗi tool khai báo `risk` của mình. Executor chỉ được gọi tool `com
 
 | Giai đoạn | Tự làm trước khi hỏi |
 |---|---|
-| Khám phá | Tìm theo tiêu chí đang có (kể cả inferred), nêu giả định; nếu thiếu tiêu chí bắt buộc vẫn tìm rộng rồi hỏi 1 câu |
+| Khám phá | Tìm theo tiêu chí đang có (kể cả inferred), nêu giả định; nếu thiếu tiêu chí bắt buộc vẫn tìm rộng rồi hỏi 1 câu. Chưa có tiêu chí nào về căn nhà thì chỉ nêu số căn đang có và hỏi (sửa 23/12/2026, user duyệt) |
 | Shortlist | Gộp trùng, xếp hạng top 3, tính khoảng cách tới mốc, gắn nhãn giá cũ / "có thể trùng" |
 | Liên hệ & xem nhà | Lấy slot còn trống của căn tốt nhất trong ngày đã hiểu, soạn sẵn tin nhắn chủ nhà, tạo sẵn thẻ xác nhận |
 | Thương lượng (thiết kế) | Lấy khoảng giá lịch sử của căn (từ các tin đã gộp), giá các căn tương đương, soạn nháp đề nghị — bắt buộc xác nhận lại giá trước |

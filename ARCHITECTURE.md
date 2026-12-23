@@ -252,7 +252,7 @@ Mỗi tool trong `createTools` khai báo `risk`. Tool `commit` và `financial_le
 
 | Giai đoạn | Tự làm |
 |---|---|
-| Khám phá | Tìm theo tiêu chí đang có (kể cả `inferred`), nêu giả định; thiếu tiêu chí bắt buộc vẫn tìm rộng rồi hỏi 1 câu |
+| Khám phá | Tìm theo tiêu chí đang có (kể cả `inferred`), nêu giả định; thiếu tiêu chí bắt buộc vẫn tìm rộng rồi hỏi 1 câu. Chưa có tiêu chí nào thì chỉ nêu số căn đang có và hỏi |
 | Shortlist | Gộp trùng, xếp hạng top N, tính quãng đường tới mốc, gắn nhãn giá cũ / có thể trùng / đã gộp N tin |
 | Liên hệ và xem nhà | Lấy slot trống của căn tốt nhất vào ngày đã hiểu, soạn sẵn tin nhắn chủ nhà, tạo sẵn **hai** thẻ xác nhận (đặt lịch và gửi tin) |
 | Thương lượng (chỉ thiết kế) | Khoảng giá lịch sử từ các tin đã gộp, giá căn tương đương, soạn nháp đề nghị — bắt buộc xác nhận lại giá trước |
@@ -678,7 +678,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **67 file, 746 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **67 file, 749 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
