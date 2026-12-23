@@ -283,6 +283,16 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 
 ### 6.2 Chọn câu hỏi (`pickQuestion`)
 
+**Mọi nhãn `intent` đều có câu trả lời.** Người dùng có thể gõ vô số câu nhưng model chỉ gom về 11 nhãn; `runGoals` xử lý đủ 11 nhãn, và `turn.test.ts` chạy từng nhãn trong `INTENTS` khi chưa có và khi đã có danh sách căn.
+
+| Nhãn | Trả lời |
+|---|---|
+| `search`, `refine`, `new_listings` | Tìm và hiện danh sách |
+| `compare`, `draft_message`, `book`, `select` | Làm trên danh sách đang có. Chưa có danh sách thì nói rõ (và tìm luôn nếu đủ tiêu chí). `book`/`select` chưa rõ căn nào thì hỏi căn; chưa có ngày hoặc giờ thì hỏi, kèm slot thật |
+| `ask_listing_info` | `listingAnswer`: lấy từ dữ liệu của căn; tin không ghi thì nói không ghi, không đoán |
+| `edit_brief` | Áp dụng thay đổi; không có gì đổi thì liệt kê tiêu chí đang dùng |
+| `smalltalk`, `unknown` | Câu cố định: giới thiệu, hoặc nói chưa hiểu và nêu việc làm được |
+
 Ưu tiên (`AMBIGUITY_PRIORITY`): `conflict` > `missing_required` > `unclear_reference` > `vague_intent` > `vague_value` > `stale_criterion`. Cùng loại thì hỏi tiêu chí loại bớt nhiều kết quả nhất (hàm `prune`, đếm bằng code). **Chỉ trả về một câu**; các chỗ còn lại xử lý bằng giả định có nêu rõ (khối `assumptions`, mỗi mục có `key` để UI gắn nút Sửa). Test kiểm tra mọi template trong `COPY` có tối đa 1 dấu `?`, và cụm `raw` của user được bỏ dấu `?` trước khi chèn vào câu hỏi.
 
 **Nút bấm nhanh lấy từ dữ liệu thật:** slot còn trống của căn đang xét; các `area` có tin `active`; mức giá phân vị 25/50/75 trong khu vực; hai giá trị đang mâu thuẫn; các ngày cụ thể đã chuẩn hoá (cho "cuối tuần"). Không có slot thì không bịa nút.
@@ -658,7 +668,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **65 file, 705 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **66 file, 730 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
