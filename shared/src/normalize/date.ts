@@ -97,6 +97,16 @@ function periodOf(lower: string, folded: string): Period | undefined {
   return undefined;
 }
 
+/**
+ * A day (YYYY-MM-DD, +07:00) someone can mean for a viewing: today up to half a year ahead. "15/12" said on 17/12 reads
+ * as next year's; for a viewing that is a slip, not a wish.
+ */
+export function isViewingDay(date: string, now: Date): boolean {
+  const p = vnParts(now);
+  const today = ymd(p.y, p.m, p.d);
+  return date >= today && date <= addDays(today, 183);
+}
+
 function resolveDate(lower: string, f: string, now: Date): { date?: string; alt_date?: string; vague: boolean } {
   const p = vnParts(now);
   const today = ymd(p.y, p.m, p.d);
