@@ -48,3 +48,7 @@ test('"2 phòng ngủ, 62m2" has no date/time', () => expect(resolveDateTime('2 
 test('price "12tr5" is not a time', () => expect(resolveDateTime('tối đa 12tr5', THU)).toBeNull());
 test('toVnIso builds slot ISO', () => expect(toVnIso('2026-12-19', '09:00')).toBe('2026-12-19T09:00:00+07:00'));
 test('slotLabel for Sunday uses CN', () => expect(slotLabel('2026-12-20T10:00:00+07:00')).toBe('CN 20/12 10:00'));
+test.each(['đổi sang thứ 3 nha', 'sang thứ 3', 'doi sang thu 3', 'chuyen lich sang thu 3'])('"%s": "sang" means "to", not morning', (t) => {
+  const r = resolveDateTime(t, THU)!; expect(r.date).toBeTruthy(); expect(r.time_range).toBeUndefined();
+});
+test.each(['sáng thứ 3', 'sang thu 3', 'thứ 3 buổi sang', 'đổi sang sáng thứ 3'])('"%s": still a morning', (t) => expect(resolveDateTime(t, THU)?.time_range?.[0]).toBe('08:00'));

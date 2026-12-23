@@ -56,15 +56,26 @@ const RANGES: Record<Period, [string, string]> = {
 const TIME_RE = /(?<![\d.,])(\d{1,2})\s*(?:h|g|gio)\s*(\d{2})?(?![a-z\d])/;
 
 /**
+ * "sáng" (morning) vs "sang" (to: "đổi sang thứ 3"). Without the accent it is a morning only when the whole text is
+ * typed without accents and it does not follow "doi"/"chuyen", or after "buổi".
+ */
+export function mentionsMorning(text: string): boolean {
+  if (/sáng/.test(text.toLowerCase().normalize('NFC'))) return true;
+  const f = fold(text);
+  if (/\bbuoi sang\b/.test(f)) return true;
+  const accented = /[\u0300-\u036fđ]/.test(text.toLowerCase().normalize('NFD'));
+  return !accented && /\bsang\b/.test(f) && !/\b(?:doi|chuyen)\b.*\bsang\b/.test(f);
+}
+
+/**
  * Period words. Diacritics disambiguate ("tối" evening vs "tới" to vs "tối đa" max), so check the
  * original text first; for unaccented input only accept "toi" right next to a clock time.
  */
 function periodOf(lower: string, folded: string): Period | undefined {
-  if (/sáng/.test(lower)) return 'morning';
+  if (mentionsMorning(lower)) return 'morning';
   if (/trưa/.test(lower)) return 'noon';
   if (/chiều/.test(lower)) return 'afternoon';
   if (/tối(?!\s*(đa|thiểu))/.test(lower)) return 'evening';
-  if (/\bsang\b/.test(folded)) return 'morning';
   if (/\btrua\b/.test(folded)) return 'noon';
   if (/\bchieu\b/.test(folded)) return 'afternoon';
   if (/\d\s*(h|g|gio)\d{0,2}\s+toi\b(?!\s*(da|thieu))|\btoi\s+\d{1,2}\s*(h|g|gio)/.test(folded)) return 'evening';
