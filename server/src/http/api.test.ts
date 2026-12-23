@@ -237,3 +237,12 @@ test('a card belongs to the user it was made for: switching user cancels it', as
   const { b } = await twoCards(); await app.inject({ method: 'POST', url: '/api/admin/role', payload: { role: 'renter', user_id: 'OTHER' } });
   expect(await confirm(b)).toEqual({ ok: false, reason: 'cancelled' });
 });
+test('the log shows how each message was read; the export carries none of it', async () => {
+  await chat(SAMPLE);
+  const log = (await app.inject({ url: '/api/log' })).json();
+  expect(log.readings).toHaveLength(1); expect(log.readings[0]).toMatchObject({ turn: 1, final: { intent: expect.any(String) } });
+  const exported = (await app.inject({ url: '/api/log/export' })).body;
+  expect(exported).not.toContain('readings'); expect(exported).not.toContain('"raw"');
+  await app.inject({ method: 'POST', url: '/api/admin/reset' });
+  expect((await app.inject({ url: '/api/log' })).json().readings).toEqual([]);
+});

@@ -1217,3 +1217,15 @@ test('"all the listings shown" from the model is the list question', async () =>
   const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'mấy chỗ đó', by: 'all' }] }).handleTurn({ text: 'mấy chỗ đó có cho nuôi mèo không' });
   expect(textOf(r.blocks)).toMatch(new RegExp(`^Trong ${shown.length} căn đang hiện: `));
 });
+
+// ---- what the reading step concluded is kept for the log ----
+test('each turn keeps what the model read and what code made of it; nothing that looks like a phone is stored', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const o2 = withNlu({ intent: 'select', refs: [{ raw: 'căn này', index: 1 }, { raw: 'gọi 0901234567' }] });
+  await o2.handleTurn({ text: 'lấy căn này đi gọi 0901234567' });
+  const last = o2.readings.byTask(tel.ctx().task_id).at(-1) as any;
+  expect(last.source).toBe('model'); expect(last.turn).toBe(tel.ctx().turn);
+  expect(last.model.refs[0]).toMatchObject({ raw: 'căn này', index: 1 }); expect(last.final.refs).toEqual([{ raw: 'căn này' }]);
+  expect(JSON.stringify(last)).not.toContain('0901234567');
+  expect(o.readings.byTask(tel.ctx().task_id)[0].source).toBe('mock'); // no model configured: the mock responder read it
+});

@@ -42,6 +42,7 @@ import type { ListingService } from '../../infra/listings/listingService';
 import { createBriefRepo } from '../../infra/repos/brief';
 import { createCommitLogRepo } from '../../infra/repos/commitLog';
 import { createPlansRepo } from '../../infra/repos/plans';
+import { createReadingsRepo } from '../../infra/repos/readings';
 import { createSessionsRepo } from '../../infra/repos/sessions';
 import type { Telemetry } from '../../infra/repos/telemetry';
 
@@ -107,6 +108,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
   const briefs = createBriefRepo(d.db);
   const sessions = createSessionsRepo(d.db);
   const plans = createPlansRepo(d.db);
+  const readings = createReadingsRepo(d.db);
   const commits = createCommitLogRepo(d.db);
   const llm = createCachedLlm(d.llm, (agent) => d.telemetry.cacheHit(agent));
 
@@ -963,6 +965,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
           hasStatus: d.gate.listPending().length > 0 || commits.bookings(t.viewer.user_id).length > 0 || commits.messages(t.viewer.user_id).length > 0,
         });
         nlu = rec.nlu; nluIds = r.call_ids;
+        // Kept for the log: what was read and what code made of it. Scrubbed again: the model's words are not ours.
+        const mock = d.telemetry.calls().some((c) => c.call_id === r.call_ids.at(-1) && c.usage_source === 'mock');
+        readings.save(d.telemetry.ctx().task_id, turn, r.source === 'rule' ? 'rule' : mock ? 'mock' : 'model', scrubPii(JSON.stringify(r.output)).text, scrubPii(JSON.stringify(rec.nlu)).text);
         // A question about what was done states nothing new, whatever else the model put next to the label.
         if (nlu.intent === 'ask_status') nlu = { ...nlu, goals: [], patch: [], refs: [], vague: [], places_raw: [] };
         // Likewise a question about free viewing slots states a day or hour at most, and one about distance a place.
@@ -1188,7 +1193,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     },
     /** Prompt cache must be dropped on import, reset and model change. */
     clearCache() { llm.clear(); },
-    sessions, briefs, plans, commits,
+    sessions, briefs, plans, commits, readings,
   };
 }
 export type Orchestrator = ReturnType<typeof createOrchestrator>;
