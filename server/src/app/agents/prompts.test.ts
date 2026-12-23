@@ -34,7 +34,7 @@ test('nlu prompt: "so với X" names a place to measure to, not an area to live 
   expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/); expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent ask_distance, places_raw \["quận 5"\], không patch areas/);
 });
 test('nlu state rule: short, names the three fields, and says a message about the listings shown is not a search', () => {
-  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(270); // the confirmed viewing, the question whether it is done (not whether a day is free), when a listing has a number, owners and the list question
+  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(290); // the confirmed viewing, the question whether it is done (not whether a day is free), and how a listing is pointed at
   for (const s of ['state', 'list', 'focus', 'card', 'booked', 'viewing_date', 'ask_status']) expect(NLU_STATE_RULE).toContain(s);
   expect(NLU_STATE_RULE).toMatch(/không có goal search/);
 });
@@ -45,8 +45,16 @@ test('nlu prompt: asking how far is ask_distance, asking which day or hour is fr
   expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent ask_distance, places_raw \["quận 5"\], không patch areas/);
   expect(NLU_STATE_RULE).toMatch(/ask_status[^.]*đã (?:đặt|yêu cầu)/); expect(NLU_STATE_RULE).toMatch(/còn (?:lịch|trống)[^.]*ask_slots/);
 });
-test('nlu state rule: a listing named by its owner gets that position; "căn nào…?" asks about every listing shown', () => {
-  expect(NLU_STATE_RULE).toMatch(/owners[^.]*tên chủ/); expect(NLU_STATE_RULE).toMatch(/"căn của a Phúc"[^.]*index/);
-  expect(NLU_STATE_RULE).toMatch(/"căn nào[^"]*"[^.]*goals \["list"\]/);
-  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(270); // owners and the list question: one clause each
+test('nlu prompt: a reference says how the listing is pointed at, and only an order carries a position', () => {
+  expect(NLU_SYSTEM).toContain('"by":"order"'); expect(NLU_SYSTEM).toMatch(/index đếm từ 0/);
+  // the ways are explained only once listings are on screen: the first message of a task has nothing to point at
+  for (const way of ['order', 'current', 'owner', 'all', 'other']) expect(NLU_STATE_RULE).toMatch(new RegExp(`${way} = `));
+  expect(NLU_STATE_RULE).toMatch(/current = [^;.]*"căn này"/); expect(NLU_STATE_RULE).toMatch(/Chỉ order có index/);
+});
+test('nlu state rule: an owner is named, not counted; "căn nào…?" is every listing shown unless a listing or owner is named', () => {
+  expect(NLU_STATE_RULE).toMatch(/owners[^.]*tên chủ/);
+  expect(NLU_STATE_RULE).toMatch(/owner = [^;.]*"căn của a Phúc"[^;.]*"owner"[^;.]*không index/);
+  expect(NLU_STATE_RULE).toMatch(/all = [^;.]*"căn nào[^"]*"[^;.]*không nêu căn hay chủ/);
+  expect(NLU_STATE_RULE).not.toMatch(/goals \["list"\]/); expect(NLU_STATE_RULE).toMatch(/focus[^,.]*từ 1/);
+  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(290); // five ways of pointing at a listing, one clause each
 });
