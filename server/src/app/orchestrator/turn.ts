@@ -6,14 +6,15 @@ import { BRIEF_KEYS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
-import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict, sameValue } from '../../core/brief/stateMachine';
+import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict, sameValue, type Replaced } from '../../core/brief/stateMachine';
 import { briefSummary } from '../../core/brief/summary';
 import { detectAmbiguities, REQUIRED_FOR_SEARCH } from '../../core/clarify/detect';
-import { pickQuestion, relaxQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
+import { lowerFirst, pickQuestion, relaxQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
 import { normalizeArea } from '../../core/geo/area';
 import { detectFinancial, fastPath } from '../../core/nlu/fastpath';
 import { reconcile } from '../../core/nlu/reconcile';
 import { normalizePatch, type Vague } from '../../core/nlu/normalizePatch';
+import { undecidedAmount } from '../../core/nlu/undecided';
 import { buildPlan } from '../../core/planner/build';
 import { validatePlan } from '../../core/planner/validate';
 import { scrubPii } from '../../core/privacy/pii';
@@ -72,6 +73,8 @@ type Turn = {
   resume?: string[];
   /** the listing the message names by its id */
   named?: string;
+  /** saved values this message replaced: named in the reply and offered back */
+  replaced: Replaced[];
 };
 
 /**
@@ -143,6 +146,24 @@ export function createOrchestrator(d: OrchestratorDeps) {
     });
   }
 
+  /** Results over budget are never called matching. */
+  const foundText = (s: SearchResult, partial = false) =>
+    fill(s.relaxed.includes('budget_tolerance') ? COPY.result_over : partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length });
+
+  /** Name each replaced value next to the new one, and attach a button that brings the old one back. */
+  function tellReplaced(t: Turn) {
+    const rows = t.replaced.filter((r) => t.brief[r.key] && !sameValue(t.brief[r.key]!.value, r.from));
+    if (!rows.length) return;
+    const show = (key: BriefKey, v: unknown) => displayValue(key, v, undefined, t.now);
+    const changes = rows.map((r) => `${lowerFirst(CRITERION_LABEL[r.key])} ${show(r.key, r.from)} → ${show(r.key, t.brief[r.key]!.value)}`).join('; ');
+    t.out.text = [fill(COPY.brief_changed, { changes }), t.out.text].filter(Boolean).join(' ');
+    for (const r of rows) {
+      if (!t.out.assumptions.some((a) => a.key === r.key)) assume(t, r.key, `${CRITERION_LABEL[r.key]}: ${show(r.key, t.brief[r.key]!.value)}`);
+      t.out.assumptions = t.out.assumptions.map((a) => (a.key === r.key
+        ? { ...a, undo: { label: fill(COPY.opt_undo, { value: show(r.key, r.from) }), value: JSON.stringify(r.from) } } : a));
+    }
+  }
+
   function showResults(t: Turn, s: SearchResult, n: number): ListingView[] {
     const vs = views(t, s, s.ranked.slice(0, n));
     t.out.listings = vs;
@@ -210,6 +231,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.out.cards.push(...cards);
     t.cardCreated = true;
     t.focus = listingId;
+    const other = commits.bookings(t.viewer.user_id).find((b) => b.listing_id === listingId && b.slot !== slot && new Date(b.slot) > t.now);
+    if (other) t.out.notices.push({ level: 'warn', text: fill(COPY.booking_remains, { id: listingId, slot: slotLabel(other.slot) }) });
     t.out.text = fill(messageTemplate ? COPY.booking_ready : COPY.booking_ready_only, { id: listingId, slot: slotLabel(slot) });
     if (typeof valueOf(t.brief, 'viewing_time') !== 'string') assume(t, 'viewing_time', fill(COPY.slot_assumption, { slot: slotLabel(slot) }));
     return cards;
@@ -229,6 +252,12 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const date = slot ? slot.slice(0, 10) : viewingDate(t.brief);
     const l = d.svc.byId(id);
     if (!l) return;
+    // The user moved on to this listing: a card for another one must not stay confirmable, whether or not this one can be booked.
+    const old = d.gate.listPending().find((c) => c.action === 'book_viewing' && c.params.listing_id !== id);
+    if (old) {
+      d.gate.cancel(old.id);
+      t.out.notices.push({ level: 'info', text: fill(COPY.booking_dropped, { old: String(old.params.listing_id), id }) });
+    }
     if (!date) { askViewing(t, id, 'viewing_date'); return; }
     const free = slotsOf(id, date);
     const chosen = slot && free.includes(slot) ? slot : slot ? null : chooseSlot(t.brief, free);
@@ -282,7 +311,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
     // Nothing known yet: any list would be arbitrary, so only state the stock; the clarify module asks for the area.
     if (s.ranked.length && !HOME_KEYS.some((k) => valueOf(t.brief, k) != null)) { t.out.text = fill(COPY.stock_only, { n: s.ranked.length }); return; }
     const vs = showResults(t, s, n);
-    if (vs.length) t.out.text = fill(partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length }); else noResults(t);
+    if (!vs.length) { noResults(t); return; }
+    t.out.text = foundText(s, partial);
+    t.out.notices = t.out.notices.filter((x) => x.text !== COPY.result_relaxed_budget); // the reply itself says it
   }
 
   /** A message card alone (no booking): template text without a time, 0 tokens. */
@@ -455,7 +486,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     if (st.s && !st.s.ranked.length) { noResults(t); t.resume = goals; }
     else if (trigger === 'no_target') askWhich(t);
     else if (!st.s && st.best && !t.question && (trigger === 'missing_date' || trigger === 'time_unavailable')) askViewing(t, st.best.id, trigger === 'missing_date' ? 'viewing_date' : 'viewing_time');
-    else if (!t.out.text) t.out.text = t.out.listings?.length ? fill(COPY.result_found, { n: st.s?.ranked.length ?? 0 }) : st.best ? fill(COPY.select_done, { id: st.best.id }) : COPY.result_none;
+    else if (!t.out.text) t.out.text = t.out.listings?.length && st.s ? foundText(st.s) : st.best ? fill(COPY.select_done, { id: st.best.id }) : COPY.result_none;
   }
 
   // ---------- quick replies ----------
@@ -605,18 +636,22 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const session = sessions.current(viewer.user_id, now.toISOString());
     const text = scrubPii(req.text ?? '').text.trim();
     const t: Turn = {
-      text, noPlace: [], viewer, now, session, brief: refreshStale(briefs.load(viewer.user_id), now),
+      text, noPlace: [], replaced: [], viewer, now, session, brief: refreshStale(briefs.load(viewer.user_id), now),
       out: { assumptions: [], notices: [], cards: [] }, vague: [], unresolvedRefs: [], intentUnknown: false,
       cardCreated: false, searched: false,
     };
     const pending = session.pending_question as Pending | null;
     let quick = req.quick_reply && pending && pending.id === req.quick_reply.question_id ? req.quick_reply : undefined;
-    const userText = quick ? (pending!.options.find((o) => o.value === quick!.value)?.label ?? quick.value) : text || req.quick_reply?.value || '';
+    // "Dùng lại …": only a value the last reply offered, so a client cannot write anything else through it.
+    const undo = req.quick_reply && sessions.messages(session.id).filter((m) => m.role === 'assistant').at(-1)?.blocks
+      ?.flatMap((b) => (b.type === 'assumptions' ? b.items : [])).find((a) => a.undo && req.quick_reply!.question_id === `undo:${a.key}` && a.undo.value === req.quick_reply!.value);
+    const userText = undo ? undo.undo!.label : quick ? (pending!.options.find((o) => o.value === quick!.value)?.label ?? quick.value) : text || req.quick_reply?.value || '';
     sessions.addMessage(session.id, 'user', scrubPii(userText).text, null, now.toISOString());
 
     let nlu: NluOutput | null = null;
     let nluIds: string[] = [];
-    if (!quick && text) {
+    if (undo) nlu = { intent: 'edit_brief', goals: ['search'], patch: [], refs: [], places_raw: [], vague: [] };
+    else if (!quick && text) {
       const fin = detectFinancial(text);
       const fp = fin ? null : fastPath(text, { lastResults: session.last_results, ...(pending && { pendingQuestion: pending }) });
       if (fin) financialFlow(t, fin);
@@ -640,20 +675,20 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const read = nlu && normalizePatch(nlu, now, d.svc.places());
     // A question about one listing ("căn 3 nuôi chó được không") is not a new wish: it changes no saved criterion.
     const norm = read && nlu?.intent === 'ask_listing_info' ? { ...read, items: read.items.filter((i) => i.key.startsWith('viewing_')), vague: [], exclude: [] } : read;
-    // "trừ Quận 7": narrow what was chosen, or start from every district that has listings. Narrowing is the user's own
-    // refinement, so it is applied directly instead of raising the old/new question.
+    if (undo && norm) norm.items.push({ key: undo.key as BriefKey, value: JSON.parse(undo.undo!.value), mode: 'explicit', source: 'user_message' });
+    // "trừ Quận 7": narrow what was chosen, or start from every district that has listings.
     if (norm?.exclude.length && !norm.items.some((i) => i.key === 'areas')) {
       const current = valueOf(t.brief, 'areas');
       const chosen = Array.isArray(current) && current.length ? (current as string[]) : null;
       const left = (chosen ?? optionSource(t).areasWithListings).filter((a) => !norm.exclude.includes(normalizeArea(a) ?? a));
-      if (left.length && (!chosen || left.length < chosen.length)) norm.items.push({ key: 'areas', value: left, mode: 'explicit', source: 'quick_reply' });
+      if (left.length && (!chosen || left.length < chosen.length)) norm.items.push({ key: 'areas', value: left, mode: 'explicit', source: 'user_message' });
     }
     const chosen = nlu && norm ? chosenOption(t, nlu, pending, norm.items) : undefined;
     if (chosen) quick = { question_id: pending!.id, value: chosen.value };
 
     if (quick) {
       const before = t.brief;
-      if (chosen) t.brief = applyPatch(t.brief, chosen.rest, now).brief;
+      if (chosen) { const rest = applyPatch(t.brief, chosen.rest, now); t.brief = rest.brief; t.replaced = rest.replaced; }
       const next = answerQuestion(t, pending!, quick.value);
       // The model read the choice from free words: show what was understood, so a wrong reading can be fixed.
       if (chosen) {
@@ -669,19 +704,17 @@ export function createOrchestrator(d: OrchestratorDeps) {
       }
       else if (next === 'compare') await compareFlow(t, []);
     } else if (nlu && norm) {
-      // The user did state a guessed value ("chục triệu"): against a saved criterion it must raise the old/new question, not be ignored.
+      // The user did say something about a saved criterion, but the value is only a reading of it ("chục triệu") or not decided
+      // yet ("10 hay 13 triệu"): it raises the old/new question. Anything stated outright replaces the saved value.
       const saved = (key: BriefKey) => ['confirmed', 'stale'].includes(t.brief[key]?.status ?? '');
       const before = t.brief;
-      const asked = askedKeys(t, pending);
-      // Picking some of the districts already chosen contradicts nothing: it is applied without the old/new question.
-      const narrows = (i: BriefPatchItem) => {
-        const old = valueOf(t.brief, 'areas');
-        return i.key === 'areas' && Array.isArray(i.value) && Array.isArray(old) && i.value.length > 0 && i.value.length < old.length && i.value.every((a) => old.includes(a));
-      };
-      const items = norm.items.map((i) => (norm.guessed.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i))
-        .map((i) => (i.mode === 'explicit' && (asked.includes(i.key) || narrows(i)) ? { ...i, source: 'quick_reply' as const } : i));
+      const asked = undo ? [] : askedKeys(t, pending);
+      const unsure = (key: BriefKey) => norm.guessed.includes(key) || (key.startsWith('budget_') && undecidedAmount(text));
+      const items = norm.items.map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true } : i))
+        .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
       const applied = applyPatch(t.brief, items, now);
       t.brief = applied.brief;
+      t.replaced = applied.replaced;
       t.vague = norm.vague;
       // The held question was answered in words: do what was on hold too, unless this message asks for that kind of goal itself.
       if (applied.changed.some((k) => asked.includes(k))) {
@@ -708,6 +741,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       // What was asked comes first: a place without data is the answer, not a footnote under the listings.
       if (t.noPlace.length) t.out.text = [...t.noPlace.map((raw) => fill(COPY.no_place, { raw })), t.out.text].filter(Boolean).join(' ');
     }
+
+    tellReplaced(t);
 
     // ≤ 1 question: a flow's own question wins; otherwise the clarify module picks one.
     if (t.question === undefined || t.question === null) {

@@ -208,11 +208,13 @@ stateDiagram-v2
   inferred --> inferred: giá trị inferred mới ghi đè
   confirmed --> stale: confirmed_at quá 14 ngày so với clock.now()
   stale --> confirmed: user xác nhận lại hoặc nói giá trị mới
-  confirmed --> confirmed: giá trị explicit khác → giữ nguyên, lưu pending_conflict, hỏi kèm cả hai giá trị
+  confirmed --> confirmed: giá trị explicit khác → dùng giá trị mới, nêu cả hai, có nút dùng lại
+  confirmed --> confirmed: giá trị mới chỉ là suy đoán → giữ nguyên, lưu pending_conflict, hỏi
 ```
 
 - `inferred` **không bao giờ** tự thành `confirmed`, kể cả khi lặp lại nhiều lần.
-- Giá trị mới (từ câu chat) mâu thuẫn với giá trị `confirmed`: **không ghi đè**. Lưu `pending_conflict`; clarify hỏi "Trước đó bạn chốt ngân sách tối đa 12 triệu, giờ là 15 triệu. Dùng mức nào?" (`COPY.conflict_budget`). Trong lúc chờ vẫn dùng giá trị đã chốt. Nút trả lời gọi `resolveConflict(brief, key, 'old' | 'new', now)`.
+- User nói giá trị khác với giá trị `confirmed`: **giá trị nói sau cùng được dùng ngay**. `applyPatch` trả giá trị cũ trong `replaced`; câu trả lời nêu cả hai ("Mình đã đổi ngân sách tối đa 12 triệu → 15 triệu.") và dòng giả định có nút "Dùng lại 12 triệu" (`quick_reply` với `question_id = undo:<key>`; server chỉ nhận đúng giá trị mà câu trả lời gần nhất đã đưa ra).
+- Chỉ hỏi khi không chắc user nói giá trị nào (`guess`: model suy đoán, hoặc câu có hai mức như "10 hay 13 triệu"): lưu `pending_conflict`, hỏi kèm cả hai giá trị (`COPY.conflict_budget`), trong lúc chờ vẫn dùng giá trị đã chốt. Nút trả lời gọi `resolveConflict(brief, key, 'old' | 'new', now)`.
 - Nguồn `brief_editor` và `quick_reply` ghi đè thẳng (user chọn trên control đang hiện giá trị hiện tại).
 - Giá trị `inferred` khác với tiêu chí đã chốt bị bỏ qua: giả định không được lật giá trị user đã chốt.
 - Stale: `STALE_AFTER_MS = 14 ngày`. Vẫn dùng để tìm, nhắc xác nhận lại bằng 1 câu (`stale_criterion`, nút "Vẫn đúng").
@@ -225,7 +227,7 @@ stateDiagram-v2
 | "Có căn nào mới không?" | Brief + `seen_ids` + `last_search_at` | Tìm lại; "mới" là tin chưa có trong kho ở lần tìm trước (`user_known_listings`) hoặc có `posted_at` sau lần đó; tin đăng lại của căn đã biết không tính. Không có căn mới thì nói rõ và hiện các căn phù hợp chưa xem. Không hỏi lại tiêu chí |
 | "Căn thứ 2 đi" | `last_results[1]` | Vượt số kết quả → câu hỏi loại `unclear_reference` |
 | Bấm nút nhanh | `pending_question` | Áp `value` trực tiếp, `source = quick_reply`, `confirmed` |
-| "đổi ngân sách 15 triệu" | Brief | Sửa đúng 1 tiêu chí; nếu mâu thuẫn với giá trị đã chốt thì hỏi kèm cả hai |
+| "đổi ngân sách 15 triệu" | Brief | Sửa đúng 1 tiêu chí, tìm lại, nêu giá trị cũ → mới kèm nút dùng lại |
 
 ### 4.5 Dữ liệu cá nhân
 
@@ -275,7 +277,7 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 
 | Loại (`AmbiguityKind`) | Phát hiện | Ví dụ |
 |---|---|---|
-| `conflict` | Có `pending_conflict` | Ngân sách 12 triệu rồi đổi 15 triệu |
+| `conflict` | Có `pending_conflict` | Đã chốt 12 triệu, rồi nói "10 hay 13 triệu" |
 | `missing_required` | Tiêu chí bắt buộc của bước tiếp theo đang thiếu | Đặt lịch mà chưa có giờ |
 | `unclear_reference` | Tham chiếu không giải được từ `last_results` | "Căn thứ 5" khi chỉ có 3 kết quả |
 | `vague_intent` | `intent = unknown` hoặc ý định trái nhau | "Ok căn đó" (xem hay đặt?) |

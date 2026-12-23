@@ -130,7 +130,8 @@ Mỗi tiêu chí:
 - `missing → inferred`: nlu đánh dấu `inferred` (ví dụ "gần chỗ làm ở Q1" thì suy ra `landmark=P01`), hoặc giá trị mặc định do hệ thống tự đặt. Hệ thống luôn nói rõ đây là giả định.
 - `inferred → confirmed`: **chỉ** khi user bấm "Đúng" trên giả định, nói lại rõ, hoặc sửa trong Brief. **Không bao giờ tự động**, kể cả khi lặp lại nhiều lần.
 - `confirmed → stale`: `confirmed_at` quá 14 ngày so với `clock.now()`. Vẫn dùng để tìm, nhưng nhắc xác nhận lại (một câu, nút "Vẫn đúng").
-- Giá trị mới mâu thuẫn với giá trị confirmed: **không ghi đè**. Lưu vào `pending_conflict`, clarify detector hỏi kèm cả hai giá trị ("Trước bạn chốt tối đa 12 triệu, giờ là 15 triệu — dùng mức nào?"). Trong lúc chờ, vẫn dùng giá trị confirmed.
+- User nói giá trị khác với giá trị confirmed: **giá trị nói sau cùng được dùng ngay**, cho mọi tiêu chí. Câu trả lời nêu cả hai giá trị ("Mình đã đổi ngân sách tối đa 12 triệu → 15 triệu.") và có nút "Dùng lại 12 triệu". Lý do: chỉ là bước đọc/nháp nên sai cũng sửa được bằng một nút; việc cam kết vẫn phải qua thẻ xác nhận. (Sửa 23/12/2026, user duyệt; trước đó là không ghi đè và luôn hỏi.)
+- Chỉ khi **không chắc user nói giá trị nào** (model suy đoán từ "chục triệu", hoặc một câu có hai mức "10 hay 13 triệu") thì không ghi đè: lưu vào `pending_conflict`, clarify detector hỏi kèm cả hai giá trị. Trong lúc chờ, vẫn dùng giá trị confirmed.
 - Giá trị mới mâu thuẫn với giá trị inferred: ghi đè luôn (inferred vốn chỉ là giả định).
 
 ### 4.3 Hiểu câu ngắn dựa trên state nào
@@ -182,7 +183,7 @@ Mỗi tool khai báo `risk` của mình. Executor chỉ được gọi tool `com
 
 | Loại | Phát hiện | Ví dụ |
 |---|---|---|
-| `conflict` | Có `pending_conflict` trong Brief | Ngân sách 12 triệu rồi đổi thành 15 triệu |
+| `conflict` | Có `pending_conflict` trong Brief | Đã chốt 12 triệu, rồi nói "10 hay 13 triệu" |
 | `missing_required` | Tiêu chí bắt buộc của intent đang `missing` | Đặt lịch mà chưa có giờ |
 | `unclear_reference` | Tham chiếu không giải được từ `last_results` | "Căn thứ 5" khi chỉ có 3 kết quả |
 | `vague_intent` | nlu trả nhiều intent trái nhau, hoặc `intent=unknown` | "Ok căn đó" (xem hay đặt?) |

@@ -23,4 +23,8 @@ export type BriefCriterion = {
 export type Brief = Partial<Record<BriefKey, BriefCriterion>>;
 
 /** A normalized change to the brief. Only code (normalizePatch) produces these — never the model directly. */
-export type BriefPatchItem = { key: BriefKey; value: unknown; mode: 'explicit' | 'inferred'; source: string; raw?: string };
+export type BriefPatchItem = {
+  key: BriefKey; value: unknown; mode: 'explicit' | 'inferred'; source: string; raw?: string;
+  /** The user said it, but this value is only a reading of it ("chục triệu", "10 hay 13 triệu"): ask before it replaces a confirmed one. */
+  guess?: boolean;
+};

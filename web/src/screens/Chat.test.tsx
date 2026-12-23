@@ -119,3 +119,15 @@ test('"Bỏ qua" cancels the card on the server, not only in the browser', async
   await waitFor(() => expect(api.cancelConfirmation).toHaveBeenCalledWith(card.id));
   expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull();
 });
+
+test('a replaced value has a button back that sends the undo; it works only on the latest reply', async () => {
+  const undo = { label: 'Dùng lại 10 triệu', value: '10000000' };
+  const api = mockApi({ chat: () => reply([{ type: 'text', text: 'Mình đã đổi' }, { type: 'assumptions', items: [{ key: 'budget_max_vnd', text: 'Ngân sách tối đa: 13 triệu', undo }, { key: 'bedrooms', text: 'Số phòng ngủ: 2' }] }]) });
+  chat(api);
+  await send('giá dưới 13tr đi');
+  fireEvent.click(await screen.findByRole('button', { name: undo.label }));
+  await waitFor(() => expect(api.chat).toHaveBeenLastCalledWith({ quick_reply: { question_id: 'undo:budget_max_vnd', value: undo.value } }));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: undo.label })).toHaveLength(2));
+  const [first, latest] = screen.getAllByRole('button', { name: undo.label }) as HTMLButtonElement[];
+  expect(first.disabled).toBe(true); expect(latest.disabled).toBe(false);
+});

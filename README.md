@@ -126,6 +126,14 @@ npm run dev -w web           # Vite dev server, proxy /api → http://localhost:
 
 Biến môi trường của server: `PORT` (8080), `DB_PATH` (`var/gofind.db`), `SEED_PATH` (`data/sample.json`), `WEB_DIST` (`web/dist`), `LOG_LEVEL`.
 
+**Thử với lượng dữ liệu cỡ app thật:** `data/realistic.json` gồm 24 tin mẫu và 5.000 tin sinh tự động (23 quận huyện, 52 mốc địa điểm, khoảng 2.750 chủ tin, có tin trùng, giá cũ, SĐT viết đủ kiểu, tin chèn chỉ dẫn). Mọi tên người, SĐT và tên chung cư đều là giả.
+
+```bash
+DB_PATH=var/realistic.db SEED_PATH=data/realistic.json npx tsx server/src/main.ts   # DB mới, nạp bộ lớn
+curl -X POST 'http://localhost:8080/api/admin/import?mode=replace' -H 'content-type: application/json' --data-binary @data/realistic.json   # hoặc nạp vào server đang chạy
+npx tsx scripts/gen-dataset.ts --count 20000 --out var/big.json   # sinh bộ khác (cùng seed thì ra cùng kết quả)
+```
+
 Build bản web: `npm run build -w web` (ra `web/dist`, server phục vụ thư mục này khi có).
 
 ---
@@ -145,6 +153,7 @@ server/src/app/         Điều phối: agents (nlu, composer, prompts, cache, m
 server/src/http/        Route Fastify (REST API)
 web/src/                React: screens (Chat, Brief, PlanLog, Settings), components, api client
 data/sample.json        Dữ liệu demo (toàn bộ tên và SĐT là giả)
+data/realistic.json     Bộ lớn để thử tải: sample + 5.000 tin sinh bởi scripts/gen-dataset.ts
 _specs/                 Phân tích đề, phản hồi BTC, thiết kế, plan, handover từng task
 ```
 

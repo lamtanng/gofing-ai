@@ -80,9 +80,33 @@ test('"Căn thứ 2 đi" resolves from last results, 0 model calls', async () =>
   const before = tel.calls().length; const r2 = await o.handleTurn({ text: 'Căn thứ 2 đi' });
   expect(JSON.stringify(r2)).toContain(second); expect(tel.calls().length).toBe(before);
 });
-test('budget conflict asks with both values', async () => {
-  await o.handleTurn({ text: SAMPLE }); const r = await o.handleTurn({ text: 'đổi ngân sách 15 triệu' });
-  expect(questionOf(r.blocks).text).toContain('12 triệu');
+test('the value stated last is used at once: both values named, no question about it, one button back', async () => {
+  await o.handleTurn({ text: SEARCH });
+  for (const [text, key, old, now, value] of [['giá dưới 13tr đi', 'budget_max_vnd', '15 triệu', '13 triệu', 13e6], ['khu vực Gò Vấp', 'areas', 'Bình Thạnh', 'Gò Vấp', ['Gò Vấp']]] as const) {
+    const r = await o.handleTurn({ text });
+    expect(textOf(r.blocks)).toContain(`${old} → ${now}`); expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/conflict/);
+    expect(briefRepo.load('R1')[key]).toMatchObject({ value, status: 'confirmed' }); expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
+    expect((assumptionsOf(r.blocks) as any[]).find((a) => a.key === key).undo.label).toBe(`Dùng lại ${old}`);
+  }
+});
+test('the button back restores the old value, searches again and offers the newer one in turn; 0 model calls', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const undo = (assumptionsOf((await o.handleTurn({ text: 'ngân sách 9 triệu' })).blocks) as any[])[0].undo;
+  const before = tel.calls().length;
+  const r = await o.handleTurn({ quick_reply: { question_id: 'undo:budget_max_vnd', value: undo.value } });
+  expect(briefRepo.load('R1').budget_max_vnd).toMatchObject({ value: 15e6, status: 'confirmed' });
+  expect(textOf(r.blocks)).toContain('9 triệu → 15 triệu'); expect(listingsOf(r.blocks).length).toBeGreaterThan(1);
+  expect((assumptionsOf(r.blocks) as any[])[0].undo.label).toBe('Dùng lại 9 triệu'); expect(tel.calls().length).toBe(before);
+});
+test('only a value the last reply offered can be restored', async () => {
+  await o.handleTurn({ text: SEARCH }); await o.handleTurn({ text: 'ngân sách 9 triệu' });
+  for (const [k, v] of [['budget_max_vnd', '1'], ['bedrooms', '7'], ['__proto__', '1'], ['budget_max_vnd', '{']]) await o.handleTurn({ quick_reply: { question_id: `undo:${k}`, value: v } });
+  expect(briefRepo.load('R1')).toMatchObject({ budget_max_vnd: { value: 9e6 }, bedrooms: { value: 2 } });
+});
+test('two amounts in one message ("10 hay 13 triệu") are not a decision: the saved value stays and is asked about', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await o.handleTurn({ text: 'mình phân vân ngân sách 10 hay 13 triệu' });
+  expect(questionOf(r.blocks).id).toBe('conflict:budget_max_vnd'); expect(briefRepo.load('R1').budget_max_vnd?.value).toBe(15e6);
 });
 test('vague first message: asks exactly one question (areas), no arbitrary listings', async () => {
   const r = await o.handleTurn({ text: 'tìm nhà cho mình' });
@@ -172,26 +196,23 @@ test('new session cancels pending confirmation cards (spec §17.7) but keeps boo
   expect(briefRepo.load('R1').areas).toBeDefined();
 });
 const CHANGED = 'Tìm căn ở Gò Vấp dưới 10 triệu 2 phòng ngủ và soạn tin nhắn cho chủ nhà căn tốt nhất';
-test('facts that contradict the saved brief: nothing runs on stale values, one question, then the plan resumes', async () => {
+test('a new request that changes several saved criteria runs the whole plan on the new values and names each change', async () => {
   await o.handleTurn({ text: SAMPLE });
-  const r = await o.handleTurn({ text: CHANGED });
-  expect(listingsOf(r.blocks)).toEqual([]); expect(cardsOf(r.blocks)).toEqual([]);
-  const q = questionOf(r.blocks); expect(q.id).toBe('conflict:*');
-  const assumed = (r.blocks.find((b) => b.type === 'assumptions') as any)?.items.map((i: any) => i.text).join(' ') ?? '';
-  expect(assumed).not.toContain('Gò Vấp');
-  const r2 = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'new' } });
+  const r2 = await o.handleTurn({ text: CHANGED });
+  expect(textOf(r2.blocks)).toContain('Bình Thạnh, Phú Nhuận → Gò Vấp'); expect(textOf(r2.blocks)).toContain('12 triệu → 10 triệu');
+  expect(questionOf(r2.blocks)?.id ?? '').not.toMatch(/conflict/);
   expect(briefRepo.load('R1').areas).toMatchObject({ value: ['Gò Vấp'], status: 'confirmed' });
   const ls = listingsOf(r2.blocks); expect(ls.length).toBeGreaterThan(0); expect(ls.every((l: any) => l.area === 'Gò Vấp')).toBe(true);
   expect(r2.plan_id).toBeTruthy();
   const msg = cardsOf(r2.blocks).find((c: any) => c.action === 'send_message');
   expect(msg).toBeDefined(); expect(msg.params.text).not.toContain('{{slot}}');
 });
-test('keeping the old values resumes with the confirmed brief', async () => {
+test('each changed criterion can be taken back on its own', async () => {
   await o.handleTurn({ text: SAMPLE });
-  const q = questionOf((await o.handleTurn({ text: CHANGED })).blocks);
-  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'old' } });
-  expect(listingsOf(r.blocks).every((l: any) => ['Bình Thạnh', 'Phú Nhuận'].includes(l.area))).toBe(true);
-  expect(briefRepo.load('R1').areas!.pending_conflict).toBeUndefined();
+  const undo = (assumptionsOf((await o.handleTurn({ text: CHANGED })).blocks) as any[]).find((a) => a.key === 'areas').undo;
+  const r = await o.handleTurn({ quick_reply: { question_id: 'undo:areas', value: undo.value } });
+  expect(listingsOf(r.blocks).length).toBeGreaterThan(0); expect(listingsOf(r.blocks).every((l: any) => /Bình Thạnh|Phú Nhuận/.test(l.area))).toBe(true);
+  expect(briefRepo.load('R1')).toMatchObject({ areas: { value: ['Bình Thạnh', 'Phú Nhuận'] }, budget_max_vnd: { value: 10e6 } });
 });
 
 // ---- final review: single-step follow-ups and the financial gate ----
@@ -358,7 +379,11 @@ test('after "which listing?", picking one answers the original question instead 
 });
 
 // ---- answering a pending question in words ----
-const toConflict = async () => { await o.handleTurn({ text: SEARCH }); return questionOf((await o.handleTurn({ text: 'còn ở gò vấp thì sao' })).blocks); };
+/** Only a value the model guessed is asked about; what the user states outright is applied. */
+const toConflict = async (goals = ['search']) => {
+  await o.handleTurn({ text: SEARCH });
+  return questionOf((await withNlu({ intent: 'search', goals, patch: [{ key: 'areas', raw: 'khu Hạnh Thông', value: ['Gò Vấp'], mode: 'explicit' }] }).handleTurn({ text: 'còn khu Hạnh Thông thì sao' })).blocks);
+};
 test('restating either value, or a third one, answers the conflict question instead of repeating it', async () => {
   for (const [said, area] of [['gò vấp á', 'Gò Vấp'], ['vẫn ở bình thạnh nhé bạn', 'Bình Thạnh'], ['thôi ở phú nhuận luôn', 'Phú Nhuận']]) {
     briefRepo.save('R1', {}); o.newSession();
@@ -411,8 +436,7 @@ test('a multi-step request with no results continues after a change is picked', 
 });
 test('an answer in words also resumes the goals on hold, after a conflict and after no results', async () => {
   const DRAFT = ' và soạn tin nhắn cho chủ nhà căn tốt nhất';
-  await o.handleTurn({ text: SEARCH });
-  expect(questionOf((await o.handleTurn({ text: `tìm căn ở Gò Vấp${DRAFT}` })).blocks).id).toBe('conflict:areas');
+  expect((await toConflict(['search', 'draft_message:best'])).id).toBe('conflict:areas');
   expect(cardsOf((await o.handleTurn({ text: 'gò vấp á' })).blocks).map((c: any) => c.action)).toContain('send_message');
   briefRepo.save('R1', {}); o.newSession();
   await o.handleTurn({ text: `${EMPTY}${DRAFT}` });
@@ -423,14 +447,14 @@ test('a stated value beats a contradicting choice from the model', async () => {
   await withNlu({ intent: 'edit_brief', answer: 1, patch: [{ key: 'areas', raw: 'phú nhuận', mode: 'explicit' }] }).handleTurn({ text: 'thôi phú nhuận đi' });
   expect(briefRepo.load('R1').areas).toMatchObject({ value: ['Phú Nhuận'], status: 'confirmed' });
 });
-test('criteria stated along with the choice are kept: applied, or asked about when they conflict too', async () => {
+test('criteria stated along with the choice are applied too, a changed one is named', async () => {
   await toConflict();
   const r = await withNlu({ intent: 'edit_brief', answer: 2, patch: [{ key: 'size_min_m2', raw: 'từ 30m2', mode: 'explicit' }, { key: 'bedrooms', raw: '1 phòng ngủ', mode: 'explicit' }] })
     .handleTurn({ text: 'cái mới đi, từ 30m2, 1 phòng ngủ' });
   const b = briefRepo.load('R1');
-  expect(b.areas?.value).toEqual(['Gò Vấp']); expect(b.size_min_m2?.value).toBe(30); expect(b.bedrooms).toMatchObject({ value: 2, pending_conflict: { value: 1 } });
-  expect(questionOf(r.blocks).id).toBe('conflict:bedrooms'); expect(listingsOf(r.blocks)).toEqual([]);
-  expect(assumptionsOf(r.blocks).map((a) => a.key)).toEqual(expect.arrayContaining(['areas', 'size_min_m2'])); expect(assumptionsOf(r.blocks).map((a) => a.key)).not.toContain('bedrooms');
+  expect(b.areas?.value).toEqual(['Gò Vấp']); expect(b.size_min_m2?.value).toBe(30); expect(b.bedrooms).toMatchObject({ value: 1, status: 'confirmed' });
+  expect(textOf(r.blocks)).toContain('2 phòng ngủ → 1 phòng ngủ'); expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/conflict/);
+  expect(assumptionsOf(r.blocks).map((a) => a.key)).toEqual(expect.arrayContaining(['areas', 'size_min_m2', 'bedrooms']));
 });
 test('no criteria yet: says how many listings there are and asks, without listing arbitrary ones', async () => {
   const r = await withNlu({ intent: 'search', goals: ['search'] }).handleTurn({ text: 'Mình muốn thuê nhà' });
@@ -449,13 +473,12 @@ test('one criterion is enough to search provisionally; a viewing date alone is n
 // ---- changing the viewing day or time while a booking card is pending ----
 const pendingBooking = () => gate.listPending().find((c) => c.action === 'book_viewing') as any;
 const pendingMessage = () => gate.listPending().find((c) => c.action === 'send_message') as any;
-test.each([['click', { quick: 'new' }], ['words', { text: 'ừ thứ 3' }]])('a new day replaces the booking card (%s): the old one cannot be confirmed, the edited message is kept', async (_n, a: any) => {
+test('a new day replaces the booking card at once: the old one cannot be confirmed, the edited message is kept', async () => {
   await o.handleTurn({ text: SAMPLE });
   const old = pendingBooking();
   gate.edit(pendingMessage().id, { text: `${pendingMessage().params.text} Em có xe máy.` });
-  const q = questionOf((await o.handleTurn({ text: 'à đổi sang thứ 3 nha' })).blocks);
-  expect(q.id).toBe('conflict:viewing_date'); expect(pendingBooking().id).toBe(old.id); // not decided yet
-  const r = await o.handleTurn(a.quick ? { quick_reply: { question_id: q.id, value: a.quick } } : { text: a.text });
+  const r = await o.handleTurn({ text: 'à đổi sang thứ 3 nha' });
+  expect(questionOf(r.blocks)).toBeUndefined(); expect(textOf(r.blocks)).toContain('T7 19/12 → T3 22/12');
   expect(gate.execute(old.id, old.token)).toEqual({ ok: false, reason: 'cancelled' });
   expect(textOf(r.blocks)).toMatch(/huỷ thẻ/); expect(cardsOf(r.blocks)).toHaveLength(2);
   expect(pendingBooking().params).toMatchObject({ listing_id: old.params.listing_id, slot: '2026-12-22T19:00:00+07:00' });
@@ -463,16 +486,42 @@ test.each([['click', { quick: 'new' }], ['words', { text: 'ừ thứ 3' }]])('a 
 });
 test('the new day has no free slot: the old card is gone and other options are offered', async () => {
   await o.handleTurn({ text: SAMPLE }); const old = pendingBooking();
-  const q = questionOf((await o.handleTurn({ text: 'à đổi sang chủ nhật nha' })).blocks);
-  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'new' } });
+  const r = await o.handleTurn({ text: 'à đổi sang chủ nhật nha' });
   expect(gate.execute(old.id, old.token)).toEqual({ ok: false, reason: 'cancelled' });
   expect(textOf(r.blocks)).toMatch(/huỷ thẻ/); expect(questionOf(r.blocks).id).toBe(`best_no_slot:${old.params.listing_id}`); expect(gate.listPending()).toEqual([]);
 });
-test('keeping the old day keeps the card', async () => {
+test('taking the old day back prepares the same booking again, not a list of homes', async () => {
   await o.handleTurn({ text: SAMPLE }); const old = pendingBooking();
-  const q = questionOf((await o.handleTurn({ text: 'à đổi sang chủ nhật nha' })).blocks);
-  await o.handleTurn({ quick_reply: { question_id: q.id, value: 'old' } });
+  for (const day of ['thứ 3', 'chủ nhật']) { // with and without a free slot on the other day
+    const undo = (assumptionsOf((await o.handleTurn({ text: `à đổi sang ${day} nha` })).blocks) as any[]).find((a) => a.key === 'viewing_date').undo;
+    const r = await o.handleTurn({ quick_reply: { question_id: 'undo:viewing_date', value: undo.value } });
+    expect(bookCardOf(r.blocks)?.params).toEqual(old.params); expect(listingsOf(r.blocks).length).toBeLessThanOrEqual(1);
+  }
+});
+test('switching to another listing cancels the card of the first one, even when the new one has no slot that day', async () => {
+  await o.handleTurn({ text: 'tìm căn 2 phòng ngủ ở Phú Nhuận tối đa 12 triệu nuôi mèo, xem thứ 7 này' });
+  await o.handleTurn({ text: 'chọn căn 1' }); const old = pendingBooking(); expect(old.params.listing_id).toBe('L002');
+  const r = await o.handleTurn({ text: 'chọn căn 2' });
+  expect(questionOf(r.blocks).id).toBe('best_no_slot:L006');
+  expect(gate.execute(old.id, old.token)).toEqual({ ok: false, reason: 'cancelled' }); expect(gate.listPending()).toEqual([]);
+  expect(JSON.stringify(r.blocks)).toMatch(/huỷ thẻ đặt lịch căn L002/);
+});
+test('asking about another listing does not cancel the card', async () => {
+  await o.handleTurn({ text: SAMPLE }); const old = pendingBooking();
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 2', index: 1 }] }).handleTurn({ text: 'căn 2 có máy giặt không' });
   expect(pendingBooking()?.id).toBe(old.id);
+});
+test('a new day after the viewing was confirmed: a card for the new day, and the confirmed one is said to remain', async () => {
+  await o.handleTurn({ text: SAMPLE }); const old = pendingBooking(); expect(gate.execute(old.id, old.token).ok).toBe(true);
+  const r = await o.handleTurn({ text: 'à đổi sang thứ 3 nha' });
+  expect(bookCardOf(r.blocks).params).toMatchObject({ listing_id: old.params.listing_id, slot: '2026-12-22T19:00:00+07:00' });
+  expect(JSON.stringify(r.blocks)).toMatch(/T7 19\/12 10:00 đã xác nhận vẫn còn/);
+  expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(1);
+});
+test('homes slightly over budget are never called matching', async () => {
+  const r = await o.handleTurn({ text: 'tìm căn 2 phòng ngủ ở Phú Nhuận tối đa 10 triệu nuôi mèo' });
+  expect(listingsOf(r.blocks).map((l: any) => l.labels.budget_status)).toEqual(['over']);
+  expect(textOf(r.blocks)).not.toMatch(/phù hợp/); expect(textOf(r.blocks)).toMatch(/Không có căn nào đúng ngân sách/);
 });
 test('a new time re-books the same listing at that time; a booking without a message stays without one', async () => {
   await o.handleTurn({ text: SAMPLE }); const old = pendingBooking(); gate.cancel(pendingMessage().id);
@@ -583,10 +632,11 @@ test('the composer is given prices as text and code-computed facts', async () =>
   const sent = modelSaw.reqs.find((q) => q.agent === 'composer')!.user;
   expect(sent).toMatch(/"price":"[\d,]+ triệu"/); expect(sent).toMatch(/"facts":\{/); expect(sent).not.toMatch(/price_tr/);
 });
-test('picking one of the districts already chosen narrows directly; a different district still asks old or new', async () => {
+test('another district, one of those chosen or a new one, replaces the choice directly', async () => {
   await o.handleTurn({ text: 'tìm căn Bình Thạnh hoặc Phú Nhuận 2 phòng ngủ tối đa 12 triệu' });
   const r = await o.handleTurn({ text: 'thôi lấy Bình Thạnh đi' });
   expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/^conflict/); expect(briefRepo.load('R1').areas?.value).toEqual(['Bình Thạnh']);
   expect(listingsOf(r.blocks).length).toBeGreaterThan(0); expect(listingsOf(r.blocks).every((l: any) => /Bình Thạnh/.test(l.area))).toBe(true);
-  expect(questionOf((await o.handleTurn({ text: 'thôi lấy Gò Vấp đi' })).blocks)?.id).toBe('conflict:areas');
+  const r2 = await o.handleTurn({ text: 'thôi lấy Gò Vấp đi' });
+  expect(questionOf(r2.blocks)?.id ?? '').not.toMatch(/^conflict/); expect(briefRepo.load('R1').areas?.value).toEqual(['Gò Vấp']);
 });

@@ -93,6 +93,7 @@ export function Chat({ restore, onShowPlan, onEditBrief }: Props) {
             {b.items.map((a) => (
               <li key={a.key} className="flex items-center gap-2">
                 <span>{a.text}</span>
+                {a.undo && <button className="btn" disabled={!latest || busy} onClick={() => pick(`undo:${a.key}`)(a.undo!)}>{a.undo.label}</button>}
                 <button className="btn" onClick={onEditBrief}>Sửa</button>
               </li>
             ))}
