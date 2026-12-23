@@ -509,3 +509,84 @@ test('asked before any search, it just searches; nothing new keeps the current l
   expect(listingsOf((await o.handleTurn({ text: NEW_Q })).blocks)).toEqual([]);
   expect(textOf((await o.handleTurn({ text: 'căn thứ 1' })).blocks)).toContain('L023');
 });
+
+// ---- what the message states outright is read by code, whatever the model returned ----
+const SAT = '2026-12-19';
+const bookCardOf = (bs: AssistantBlock[]) => cardsOf(bs).find((c: any) => c.action === 'book_viewing') as any;
+const day = (raw: string, mode = 'explicit') => ({ key: 'viewing_date' as const, raw, mode: mode as 'explicit' });
+test('a booking message gets a card for the listing and day it names, even if the model only saw a changed day', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'edit_brief', patch: [day('thứ 7')] }).handleTurn({ text: 'đặt lịch căn 2 thứ 7 nha' });
+  expect(bookCardOf(r.blocks)?.params).toMatchObject({ listing_id: ids[1] }); expect(bookCardOf(r.blocks).params.slot.startsWith(SAT)).toBe(true);
+});
+test('"căn 1" is the first listing and the day is read from the words, whatever the model returned', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'book', goals: ['book:best'], refs: [{ raw: 'căn 1', index: 1 }], vague: [{ key: 'viewing_date', raw: 'thứ 7' }] }).handleTurn({ text: 'đặt lịch căn 1 thứ 7 luôn đi' });
+  expect(bookCardOf(r.blocks)?.params).toMatchObject({ listing_id: ids[0] }); expect(bookCardOf(r.blocks).params.slot.startsWith(SAT)).toBe(true);
+  expect(questionOf(r.blocks)).toBeUndefined();
+});
+test('a day for a viewing with no listing named asks which listing instead of searching again', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'search', goals: ['search'], patch: [day('thứ 7')] }).handleTurn({ text: 'đặt lịch xem thứ 7 nha' });
+  expect(questionOf(r.blocks)).toMatchObject({ id: 'unclear_reference:' }); expect(listingsOf(r.blocks)).toEqual([]);
+  const picked = await o.handleTurn({ quick_reply: { question_id: questionOf(r.blocks).id, value: ids[2] } });
+  expect(bookCardOf(picked.blocks)?.params).toMatchObject({ listing_id: ids[2] });
+});
+test('a listing named by its id is booked, in the first message and in a new session', async () => {
+  const r = await o.handleTurn({ text: '2PN Bình Thạnh dưới 12 triệu nuôi mèo, đặt lịch xem căn L012 thứ 7 giúp mình' });
+  expect(bookCardOf(r.blocks)?.params).toMatchObject({ listing_id: 'L012' }); expect(bookCardOf(r.blocks).params.slot.startsWith(SAT)).toBe(true);
+  o.newSession();
+  const again = await o.handleTurn({ text: 'đặt thêm lịch xem căn L013 thứ 7 luôn' });
+  expect(bookCardOf(again.blocks)?.params).toMatchObject({ listing_id: 'L013' }); expect(textOf(again.blocks)).not.toMatch(/danh sách/);
+});
+test('two goals without saying which listing: asks which, never "no results"', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'book', goals: ['book:best', 'draft_message:best'], patch: [day('thứ 7')] }).handleTurn({ text: 'đặt lịch thứ 7 rồi soạn tin luôn' });
+  expect(textOf(r.blocks)).not.toMatch(/Chưa có căn nào khớp/); expect(questionOf(r.blocks)).toMatchObject({ id: 'unclear_reference:' });
+});
+test('a question about one listing does not change the saved criteria', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: `${SEARCH} nuôi mèo` })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'ask_listing_info', patch: [{ key: 'pet', raw: 'nuôi chó được không', mode: 'explicit' }], refs: [{ raw: 'căn 3', index: 2 }] }).handleTurn({ text: 'căn 3 nuôi chó được không' });
+  expect(briefRepo.load('R1').pet).toMatchObject({ value: 'cat' }); expect(briefRepo.load('R1').pet?.pending_conflict).toBeUndefined();
+  expect(questionOf(r.blocks)).toBeUndefined(); expect(textOf(r.blocks)).toContain(ids[2]);
+});
+test('"trừ X" removes districts instead of searching them, and narrowing later raises no old/new question', async () => {
+  const text = '2 phòng ngủ dưới 12 triệu, ở đâu cũng được trừ Quận 7 với Thủ Đức';
+  const r = await withNlu({ intent: 'search', goals: ['search'], patch: [{ key: 'areas', raw: 'Quận 7 với Thủ Đức', mode: 'explicit' }, { key: 'bedrooms', raw: '2 phòng ngủ', mode: 'explicit' }, { key: 'budget_max_vnd', raw: 'dưới 12 triệu', mode: 'explicit' }] }).handleTurn({ text });
+  const areas = briefRepo.load('R1').areas?.value as string[];
+  expect(areas.length).toBeGreaterThan(1); expect(areas).not.toContain('Quận 7'); expect(areas).not.toContain('Thủ Đức');
+  expect(listingsOf(r.blocks).length).toBeGreaterThan(0); expect(listingsOf(r.blocks).every((l: any) => !/Quận 7|Q\.? ?7\b|Thủ Đức/.test(l.area))).toBe(true);
+  expect(assumptionsOf(r.blocks).find((a) => a.key === 'areas')?.text).toMatch(/trừ Quận 7, Thủ Đức/);
+  const r2 = await o.handleTurn({ text: 'à mình không thích Gò Vấp luôn' });
+  expect(questionOf(r2.blocks)?.kind).not.toBe('conflict'); expect(briefRepo.load('R1').areas?.value).toEqual(areas.filter((a) => a !== 'Gò Vấp'));
+  expect(listingsOf(r2.blocks).every((l: any) => !/Gò Vấp/.test(l.area))).toBe(true);
+});
+test('a shortlist size the user did not ask for is ignored', async () => {
+  const r = await withNlu({ intent: 'search', goals: ['search', 'rank:1'], patch: [{ key: 'areas', raw: 'Bình Thạnh', mode: 'explicit' }] }).handleTurn({ text: 'thôi lấy Bình Thạnh đi' });
+  expect(listingsOf(r.blocks).length).toBeGreaterThan(1);
+});
+for (const intent of ['new_listings', 'search'] as const) {
+  test(`asking what is new answers about new listings even when the model adds a search goal (${intent})`, async () => {
+    await o.handleTurn({ text: SEARCH });
+    const r = await withNlu({ intent, goals: ['search'] }).handleTurn({ text: 'dạo này bên bạn có thêm căn nào mới hợp với tiêu chí của mình không vậy ha' });
+    expect(textOf(r.blocks)).toMatch(/^Chưa có căn mới/);
+  });
+}
+test('a place the message does not name is not reported as missing', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'compare', goals: ['distance:landmark'], places_raw: ['gần nhất'] }).handleTurn({ text: 'căn nào gần nhất vậy' });
+  expect(JSON.stringify(r.blocks)).not.toMatch(/Chưa có dữ liệu địa điểm/);
+});
+test('the composer is given prices as text and code-computed facts', async () => {
+  const llm = withNlu({ intent: 'compare', goals: ['compare'] }); await o.handleTurn({ text: SEARCH });
+  await llm.handleTurn({ text: 'so sánh mấy căn này giúp mình' });
+  const sent = modelSaw.reqs.find((q) => q.agent === 'composer')!.user;
+  expect(sent).toMatch(/"price":"[\d,]+ triệu"/); expect(sent).toMatch(/"facts":\{/); expect(sent).not.toMatch(/price_tr/);
+});
+test('picking one of the districts already chosen narrows directly; a different district still asks old or new', async () => {
+  await o.handleTurn({ text: 'tìm căn Bình Thạnh hoặc Phú Nhuận 2 phòng ngủ tối đa 12 triệu' });
+  const r = await o.handleTurn({ text: 'thôi lấy Bình Thạnh đi' });
+  expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/^conflict/); expect(briefRepo.load('R1').areas?.value).toEqual(['Bình Thạnh']);
+  expect(listingsOf(r.blocks).length).toBeGreaterThan(0); expect(listingsOf(r.blocks).every((l: any) => /Bình Thạnh/.test(l.area))).toBe(true);
+  expect(questionOf((await o.handleTurn({ text: 'thôi lấy Gò Vấp đi' })).blocks)?.id).toBe('conflict:areas');
+});
