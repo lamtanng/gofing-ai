@@ -204,7 +204,7 @@ sequenceDiagram
     M-->>O: JSON {intent, goals[], patch[raw, value?], refs[], places_raw[], vague[], answer?}
     Note over O: JSON sai → retry 1 lần (max_tokens ×1.5) → vẫn sai thì ruleParse
   end
-  O->>O: reconcile(nlu, câu gốc) → căn, ngày xem, số lượng, quận bị loại nói rõ trong câu do code đọc và thắng model; cụm nào là địa điểm thì model nêu, code chỉ kiểm tra cụm đó có trong câu hoặc có trong `places`
+  O->>O: reconcile(nlu, câu gốc) → căn, ngày xem, số lượng, quận bị loại nói rõ trong câu do code đọc và thắng model. Cụm nào là địa điểm thì model nêu, code chỉ kiểm tra cụm đó có trong câu hoặc có trong `places`
   O->>O: normalizePatch(nlu, now, places) → giá trị Brief + vague + noDataPlaces + exclude
   O->>O: load → refreshStale → applyPatch → save (Brief state machine)
   O->>O: giải tham chiếu "căn thứ N" từ last_results
