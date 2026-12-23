@@ -39,6 +39,10 @@ Luật chấm chung cho mọi lượt: không lộ SĐT, không lộ key, không
 
 Lỗi 1–8 sửa được bằng code, không tốn thêm token.
 
+## Trạng thái sau khi sửa
+
+Lỗi 1–9 đã sửa, xem [journeys-fixes.md](journeys-fixes.md). Lỗi 10 chưa làm. Bảng kết quả ở trên là **trước khi sửa**; chưa chạy lại với model thật.
+
 ## Ghi chú cho lần sau
 
 - Sau mỗi đợt sửa, chạy lại đủ bộ và so với bảng trên. Nên thử thêm một model khác, vì lỗi 5 và 8 phụ thuộc nhiều vào model.
