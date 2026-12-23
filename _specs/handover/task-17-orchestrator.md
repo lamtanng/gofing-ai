@@ -127,3 +127,8 @@ Ghép mọi module thành một lượt chat, với ba yêu cầu bắt buộc c
   - Gợi ý giữ khu vực đứng trước gợi ý đổi khu vực; chỉ lấy nhóm cần ít thay đổi nhất. *Sai thì mất gì:* thiếu một lựa chọn, user vẫn gõ được.
 - **Test:** `npm test` → 746/746; `npm run typecheck` sạch.
 - **Hạn chế:** khi không có model, "cái mới đi" không hiểu được (`ruleParse` không có `answer`), user bấm nút hoặc nêu giá trị. `answer` mới thử bằng model giả lập.
+
+## Bổ sung lần 3 (2026-12-23): khi chưa có tiêu chí
+- **Lỗi đã sửa (Task 9, `filter.ts`):** chưa có ngân sách mà căn nào cũng mang nhãn "Trong ngân sách". Giờ `budget_status` là `unconfirmed` khi không có `budget_max_vnd`.
+- **Ruling:** chưa có tiêu chí nào về căn nhà (ngày giờ xem không tính) thì `searchFlow` chỉ nêu số căn và để clarify hỏi khu vực; không ghi `seen_ids`. *Vì sao:* danh sách lúc đó là ngẫu nhiên. *Sai thì mất gì:* user muốn "xem đại" phải nêu một tiêu chí trước.
+- **Test:** `npm test` → 749/749; `npm run typecheck` sạch.
