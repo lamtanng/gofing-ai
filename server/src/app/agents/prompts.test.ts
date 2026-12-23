@@ -18,3 +18,7 @@ test('wrapData puts JSON inside a single data block', () => {
 test('nlu prompt tells the model how to pass a household size (code turns it into bedrooms)', () => {
   expect(NLU_SYSTEM).toMatch(/người lớn[^\n]*bedrooms[^\n]*inferred/);
 });
+test('nlu prompt asks for value on areas and budget only, never for dates', () => {
+  expect(NLU_SYSTEM).toMatch(/"value"/); expect(NLU_SYSTEM).toMatch(/value chỉ[^.]*areas[^.]*budget/);
+  expect(NLU_SYSTEM).toMatch(/không tự quy đổi ngày/);
+});
