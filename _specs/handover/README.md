@@ -21,3 +21,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 15 | Dữ liệu mẫu `data/sample.json` | ✅ Xong (agent song song) | `npx vitest run server/src/infra/listings/sample.test.ts` → 17/17 | [task-15](task-15-sample-data.md) |
 | 12 | Planner (template DAG) | ✅ Xong (agent song song) | `npx vitest run server/src/core/planner` → 31/31 | [task-12](task-12-planner.md) |
 | 13 | LLM client, kho key, đo token | ✅ Xong (agent song song) | `npx vitest run server/src/infra/llm server/src/infra/repos/telemetry.test.ts` → 51/51 | [task-13](task-13-llm-client.md) |
+| 14 | Hiểu câu (rule/nlu) + composer | ✅ Xong | `npx vitest run server/src/core/nlu server/src/app/agents` → 78/78 | [task-14](task-14-nlu-composer.md) |
