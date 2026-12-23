@@ -125,7 +125,7 @@ sequenceDiagram
   O->>O: fastPath(text, {lastResults, pendingQuestion})
   alt fast path không hiểu (câu tự do)
     O->>M: runNlu: khối data {brief tóm tắt, vài tin gần nhất, text}
-    M-->>O: JSON {intent, goals[], patch[raw, value?], refs[], places_raw[], vague[]}
+    M-->>O: JSON {intent, goals[], patch[raw, value?], refs[], places_raw[], vague[], answer?}
     Note over O: JSON sai → retry 1 lần (max_tokens ×1.5) → vẫn sai thì ruleParse
   end
   O->>O: normalizePatch(nlu, now, places) → giá trị Brief + vague + noDataPlaces
@@ -294,6 +294,16 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 | `smalltalk`, `unknown` | Câu cố định: giới thiệu, hoặc nói chưa hiểu và nêu việc làm được |
 
 Ưu tiên (`AMBIGUITY_PRIORITY`): `conflict` > `missing_required` > `unclear_reference` > `vague_intent` > `vague_value` > `stale_criterion`. Cùng loại thì hỏi tiêu chí loại bớt nhiều kết quả nhất (hàm `prune`, đếm bằng code). **Chỉ trả về một câu**; các chỗ còn lại xử lý bằng giả định có nêu rõ (khối `assumptions`, mỗi mục có `key` để UI gắn nút Sửa). Test kiểm tra mọi template trong `COPY` có tối đa 1 dấu `?`, và cụm `raw` của user được bỏ dấu `?` trước khi chèn vào câu hỏi.
+
+**Trả lời câu hỏi bằng chữ.** Bấm nút hoặc gõ đúng nhãn nút: code xử lý, 0 token. Còn lại đi qua nlu:
+
+- *Nêu giá trị* ("quận 11 á"): giá trị cho đúng tiêu chí đang hỏi được áp dụng luôn, không hỏi lại cũ/mới lần nữa.
+- *Nói gián tiếp* ("cái mới đi"): khi có câu hỏi đang chờ, nlu nhận thêm `question` và `options` (đánh số, đã lọc SĐT, cắt ngắn), trả `answer` là số thứ tự. Code chỉ nhận số có trong danh sách, bỏ qua nếu trái với giá trị user nêu, và hiện lại điều đã hiểu.
+- Việc đang chờ (`resume_goals`) được làm tiếp trong cả hai trường hợp.
+
+Lịch sử chat đầy đủ không gửi cho model: trí nhớ dài hạn nằm trong Brief.
+
+**Không có kết quả** (`core/search/suggest.ts`): tìm các thay đổi ít nhất mà có kết quả (đổi khu vực, nâng ngân sách, đổi số phòng, bỏ điều kiện thú cưng hoặc diện tích). Số căn trên mỗi nút đếm bằng chính hàm tìm kiếm, nên bấm vào không bao giờ ra danh sách rỗng. Tối đa 5 gợi ý.
 
 **Nút bấm nhanh lấy từ dữ liệu thật:** slot còn trống của căn đang xét; các `area` có tin `active`; mức giá phân vị 25/50/75 trong khu vực; hai giá trị đang mâu thuẫn; các ngày cụ thể đã chuẩn hoá (cho "cuối tuần"). Không có slot thì không bịa nút.
 
@@ -668,7 +678,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **66 file, 730 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **67 file, 746 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|

@@ -518,6 +518,7 @@ NluOutput = {
   patch: { key: BriefKey, raw: string, value?: number | string[], mode: 'explicit'|'inferred' }[],  // cụm gốc; value: xem ghi chú dưới
   refs:  { raw: string, index?: number }[],
   places_raw: string[],        // "quận 1" → code map sang places hoặc báo no_data
+  answer?: number,             // số thứ tự lựa chọn của câu hỏi đang chờ; code kiểm tra (bổ sung 23/12/2026)
   vague: { key: string, raw: string }[]
 }
 ```
