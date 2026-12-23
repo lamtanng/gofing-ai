@@ -68,3 +68,19 @@ Tìm `TODO(coordinator)` trong ba file:
 
 ## Task sau cần biết
 - Coordinator xử lý danh sách TODO ở trên sau khi merge Task 17/18/22, rồi thêm dòng Task 23 vào `_specs/handover/README.md` (task này không sửa README handover).
+
+## Hoàn thiện bởi coordinator (sau Task 17, 18, 22)
+- **Đã xử lý toàn bộ 23 chỗ `TODO(coordinator)`.** Phần tóm tắt đổi trong commit `docs: reconcile…`:
+  - **Chủ sở hữu bảng:** `sessions.ts` sở hữu `sessions` và `messages`; `plans.ts` sở hữu `plans` và `subtasks`.
+  - **Điều kiện lập plan:** cần ≥ 2 goal và đủ các tiêu chí bắt buộc.
+  - **HTTP:** mã lỗi, `LOGGER_REDACT`, các trường export.
+  - **Ngữ nghĩa reset:** giữ giờ giám khảo đã đặt.
+  - **Số test:** 65 file / 638 test.
+- **Nhật ký token:** ước lượng, tạo lại được bằng `scripts/estimate-token-log.ts`, file ở `docs/sample-token-log.estimated.json`.
+  - Kết quả: **2 lần gọi, 612 input / 244 output**, tức 32% / 31% của `total_budget` 1920/780.
+  - Đây **không phải** số đo của provider: máy dựng không có key hay Ollama. Các bước lấy số thật vẫn nằm trong Phụ lục B.
+- **Phát hiện của tài liệu đã được xử lý:**
+  - Lọc PII cho tin nhắn sửa: thêm ở route edit (Task 18).
+  - Comment sai trong `mock.ts`: đã sửa.
+  - Phiên mới huỷ các thẻ đang chờ: sửa theo design §17.7, có test.
+  - S1 ghi đúng token của lần gọi nlu: đã sửa, có test.
