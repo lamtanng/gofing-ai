@@ -515,13 +515,14 @@ NluOutput = {
   intent: 'search'|'refine'|'compare'|'select'|'book'|'draft_message'|'new_listings'
         | 'ask_listing_info'|'edit_brief'|'smalltalk'|'unknown',
   goals: string[],            // 'type[:arg]': search | rank:N | distance:landmark | book:best|ref:N|id:Lxxx | draft_message:<target>
-  patch: { key: BriefKey, raw: string, mode: 'explicit'|'inferred' }[],  // chỉ cụm gốc; code chuẩn hoá
+  patch: { key: BriefKey, raw: string, value?: number | string[], mode: 'explicit'|'inferred' }[],  // cụm gốc; value: xem ghi chú dưới
   refs:  { raw: string, index?: number }[],
   places_raw: string[],        // "quận 1" → code map sang places hoặc báo no_data
   vague: { key: string, raw: string }[]
 }
 ```
-- Model **chỉ trích cụm gốc** ("12 củ", "thứ 7 này"). Mọi con số và ngày đều do code tính.
+- Model **trích cụm gốc** ("12 củ", "thứ 7 này"). Ngày luôn do code tính.
+- **Bổ sung 23/12/2026 (user duyệt):** với `areas` (mảng quận) và `budget_*` (số đồng), model gửi kèm `value`. Code đọc `raw` trước; `value` chỉ bù phần code không đọc được, phải qua kiểm tra (quận có trong bảng, tiền trong khoảng hợp lý) và luôn là giả định `inferred`.
 - **Phân biệt khu vực và mốc địa điểm:** "ở/tại X" là `areas`, còn "tới/đến/gần X" là `landmark`. Quy tắc này nằm cả trong prompt lẫn rule.
 
 ### 17.2 Schema của composer

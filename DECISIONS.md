@@ -60,7 +60,7 @@ Ghi lại các lựa chọn chính, phương án đã cân nhắc, lý do, và c
 | **Fast path bằng rule, khớp chặt** (nút bấm, "căn thứ N", "có căn mới?", sửa đúng 1 tiêu chí); câu tự do luôn gọi nlu | Rule hiểu rộng hơn để tiết kiệm thêm token | Rule bắt sai nguy hiểm hơn tốn thêm 1 lần gọi; câu ghép trả null để nlu xử lý | Bỏ sót vài cách nói ngắn lạ |
 | **Rule parser đủ để chạy nhiệm vụ mẫu ở mock mode** | Mock trả JSON cố định | Giám khảo chạy được ngay khi chưa nhập key; rule parser cũng là fallback khi nlu lỗi | Phải bảo trì hai đường hiểu câu cùng schema |
 | **Plan sinh từ template DAG trong code** (0 token) | Model planner sinh plan mỗi lượt | Ổn định, rẻ, không hard-code: DAG thay đổi theo `goals[]` và Brief. `validatePlan` sẵn sàng kiểm tra plan do model đề xuất nếu sau này thêm fallback | Ý định ngoài template chưa có plan (model planner fallback chưa làm) |
-| **Model chỉ trích cụm gốc**; tiền, ngày, khu vực, mốc do code tính (`normalizePatch`) | Cho model trả số/ngày đã quy đổi | Model nhỏ hay tính sai ngày; code tính theo clock của giám khảo, test được | Prompt phải nhấn mạnh "không tự quy đổi" |
+| **Model trích cụm gốc**; ngày, mốc do code tính. Riêng khu vực và ngân sách, model gửi kèm `value`, code kiểm tra rồi mới dùng (`normalizePatch`) | Chỉ lấy cụm gốc (cách ban đầu); tin hẳn số của model | Rule không đọc được "chục triệu", "Thảo Điền"; model nhỏ có thể sai số 0 hoặc sai ngày, nên code thắng khi đọc được, còn lại là giả định có nút Sửa | Prompt nlu dài thêm ~60 token (ước lượng) mỗi lần gọi; khi không có model vẫn không hiểu các cách nói này |
 | **Gọi model từ backend**, key chỉ ở RAM backend | Gọi từ trình duyệt (đề cho phép giữ key trong tab) | Tránh lỗi CORS với Ollama/gateway; che SĐT và đo token tập trung một chỗ | Restart server là mất key (chấp nhận được) |
 | **Không tự sửa base URL** (`localhost` → `host.docker.internal`) | Tự đổi để "chạy được" | Đề yêu cầu key chỉ gửi tới URL user nhập. Chỉ gợi ý trong màn Cài đặt; compose có `extra_hosts: host.docker.internal:host-gateway` | Giám khảo phải tự nhập đúng URL |
 
@@ -144,6 +144,7 @@ Tóm tắt các mục "Lệch so với plan" trong `_specs/handover/task-*.md`. 
 | 18 — HTTP | Reset seed lại `data/sample.json` và **giữ giờ giám khảo** (đặt lại giờ giữa các lần thử là việc của giám khảo, không nên mất khi reset); DB ở `var/` chứ không ở `data/` (volume sẽ che `sample.json`); vai mặc định `guest`, `user_id` suy ra từ vai; `hash_secret` cho hash SĐT tự sinh một lần và lưu trong `app_state` (không phải key, cần để gộp trùng ổn định qua restart); lọc PII nội dung sửa ở route; executor đặt lịch kiểm lại slot lúc thực thi; lịch sử trả về được che lại theo vai hiện tại |
 | 22 — Docker | Volume gắn `/app/var`; chạy `node --import tsx` (không `npx`, tránh gọi mạng lúc khởi động); user `node`, không root; image giữ dev deps để không cần bước compile server; thêm `scripts/gate-check.sh` |
 | Test tay | Suy số phòng từ số người ("2 người lớn và 1 em bé" → 2 PN): mỗi cặp người lớn 1 phòng, có trẻ em thêm 1 phòng. Luôn là giả định `inferred`, hiện kèm lý do và nút Sửa; số phòng nói rõ thì thắng. Sai thì user bấm Sửa một lần. "khoảng X" vẫn tìm ±10% nhưng giờ nói rõ trong giả định. Body JSON rỗng được chấp nhận (curl của giám khảo) |
+| Test tay (value) | Thêm `value` vào `patch` cho khu vực và ngân sách (user duyệt 23/12/2026, sửa design §17.1). Sửa lỗi "thủ đức bình thạnh" chỉ giữ quận đầu. Khi code và model ra số tiền khác nhau thì lấy số của code, chưa hỏi lại |
 | Review cuối (minor) | Nút "Bỏ qua" gọi `POST /api/confirmations/:id/cancel` (huỷ cả tin nhắn liên kết, có audit); lịch sử phiên hiện thẻ ở trạng thái hiện tại (token mới sau khi sửa); fixture chuyển ra `server/test/`, thêm `no-hardcode.test.ts` chặn id dữ liệu trong code production; chế độ JSON tự lùi cả khi provider trả 400 không nêu lý do (chỉ khi chưa dò được) |
 | Review cuối | Câu mới mâu thuẫn Brief đã chốt: không chạy gì trên giá trị cũ, hỏi 1 câu gộp mọi thay đổi, giữ goals rồi chạy tiếp khi user chọn; nhận diện SĐT rộng hơn (tối đa 3 ký tự ngăn cách, tiền tố `84` trần, số bàn `02x`), che cả `contact.name` và `area`, xoá hẳn SĐT (kể cả đã che) khỏi dữ liệu gửi model; tin nhắn không kèm lịch hẹn không có `{{slot}}`; "căn N" là tham chiếu; soạn tin / so sánh một bước chạy đúng việc; đặt cọc và trả giá bắt bằng code trước nlu, luôn chặn, có ghi audit |
 
@@ -187,13 +188,12 @@ Khi mâu thuẫn, thứ tự ưu tiên là design > plan > code. Các chỗ dư�
 - Đường chim bay × 1.3, không phải đường đi thật; thời gian xe máy theo tốc độ cố định 20 km/h.
 
 **SĐT**
-- Chỉ nhận số di động VN 10 số; số bàn (`028…`) chưa được che; số viết bằng chữ không nhận ra.
+- Số viết bằng chữ không nhận ra.
 
 **Khác**
 - Chưa có model planner fallback cho ý định ngoài template.
 - `vague_intent` luôn đưa 4 lựa chọn cố định.
 - Dữ liệu mẫu cố định quanh 17–27/12/2026: đặt clock sau 27/12 thì mọi slot đã qua, mọi giá thành giá cũ.
-- Chưa có endpoint huỷ thẻ xác nhận; thẻ bị bỏ qua tự hết hạn sau 10 phút.
 - Màn Kế hoạch chỉ hiện plan gần nhất.
 - Cache và key mất khi restart tiến trình (đúng thiết kế).
 

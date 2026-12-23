@@ -1,13 +1,13 @@
 {
-  "run_id": "2026-12-23-e62a1df7",
+  "run_id": "2026-12-23-5431d425",
   "model": "loopback-estimate",
   "provider_host": "loopback.invalid",
   "tasks": [
     {
       "task_id": "T1",
-      "duration_ms": 57,
+      "duration_ms": 48,
       "plan": {
-        "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+        "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
         "task_id": "T1",
         "intent": "search_compare_book_draft",
         "goals": [
@@ -105,9 +105,9 @@
             ],
             "depends_on": [],
             "status": "done",
-            "tokens_used": 456,
+            "tokens_used": 516,
             "call_ids": [
-              "c-19738939-c993-4dfa-911d-6f3ee919da04"
+              "c-6cb5e35f-4d36-4911-a68c-ae21e147c728"
             ]
           },
           {
@@ -575,7 +575,7 @@
       },
       "plans": [
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "task_id": "T1",
           "intent": "search_compare_book_draft",
           "goals": [
@@ -673,9 +673,9 @@
               ],
               "depends_on": [],
               "status": "done",
-              "tokens_used": 456,
+              "tokens_used": 516,
               "call_ids": [
-                "c-19738939-c993-4dfa-911d-6f3ee919da04"
+                "c-6cb5e35f-4d36-4911-a68c-ae21e147c728"
               ]
             },
             {
@@ -1144,15 +1144,15 @@
       ],
       "subtasks": [
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S1",
           "agent": "model:nlu",
           "status": "done",
-          "tokens_used": 456,
+          "tokens_used": 516,
           "token_budget": 900
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S2",
           "agent": "code:brief",
           "status": "done",
@@ -1160,7 +1160,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S3",
           "agent": "code:search",
           "status": "done",
@@ -1168,7 +1168,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S4",
           "agent": "code:rank",
           "status": "done",
@@ -1176,7 +1176,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S5",
           "agent": "code:geo",
           "status": "done",
@@ -1184,7 +1184,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S6",
           "agent": "code:slots",
           "status": "done",
@@ -1192,7 +1192,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S7",
           "agent": "code:decide",
           "status": "done",
@@ -1200,7 +1200,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S8",
           "agent": "model:composer",
           "status": "done",
@@ -1208,7 +1208,7 @@
           "token_budget": 1350
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S9",
           "agent": "gate",
           "status": "waiting_confirmation",
@@ -1216,7 +1216,7 @@
           "token_budget": 0
         },
         {
-          "plan_id": "PL-3a9ceb16-fc6c-4718-a358-c26abfadc95a",
+          "plan_id": "PL-d28a8a2d-a593-4044-9207-5b35347c8709",
           "id": "S10",
           "agent": "gate",
           "status": "waiting_confirmation",
@@ -1226,26 +1226,26 @@
       ],
       "calls": [
         {
-          "call_id": "c-19738939-c993-4dfa-911d-6f3ee919da04",
-          "run_id": "2026-12-23-e62a1df7",
+          "call_id": "c-6cb5e35f-4d36-4911-a68c-ae21e147c728",
+          "run_id": "2026-12-23-5431d425",
           "task_id": "T1",
           "turn": 1,
           "agent": "nlu",
           "subtask_id": null,
           "purpose": "nlu",
-          "input_tokens": 328,
+          "input_tokens": 388,
           "cached_input_tokens": 0,
           "output_tokens": 128,
           "usage_source": "estimated",
           "retry_of": null,
-          "latency_ms": 24,
+          "latency_ms": 22,
           "model": "loopback-estimate",
           "status": "ok",
-          "at": "2026-12-23T05:56:26.508Z"
+          "at": "2026-12-23T07:00:33.401Z"
         },
         {
-          "call_id": "c-1f3a48b0-7a9c-4262-a86a-7cc42525043f",
-          "run_id": "2026-12-23-e62a1df7",
+          "call_id": "c-014e7ab2-4618-401b-937d-f02ef348e7bc",
+          "run_id": "2026-12-23-5431d425",
           "task_id": "T1",
           "turn": 1,
           "agent": "composer",
@@ -1256,18 +1256,18 @@
           "output_tokens": 116,
           "usage_source": "estimated",
           "retry_of": null,
-          "latency_ms": 1,
+          "latency_ms": 2,
           "model": "loopback-estimate",
           "status": "ok",
-          "at": "2026-12-23T05:56:26.524Z"
+          "at": "2026-12-23T07:00:33.418Z"
         }
       ],
       "totals": {
         "calls": 2,
-        "input_tokens": 622,
+        "input_tokens": 682,
         "cached_input_tokens": 0,
         "output_tokens": 244,
-        "total_tokens": 866,
+        "total_tokens": 926,
         "cache_hits": 0
       }
     }
