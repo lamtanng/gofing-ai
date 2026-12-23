@@ -23,4 +23,5 @@ export type ConfirmationCard = {
 };
 
 export type ExecuteFailure =
-  | 'not_found' | 'invalid_token' | 'used' | 'expired' | 'hash_mismatch' | 'dependency_pending' | 'cancelled' | 'blocked';
+  | 'not_found' | 'invalid_token' | 'used' | 'expired' | 'hash_mismatch' | 'dependency_pending' | 'cancelled' | 'blocked'
+  | 'invalid_params' | 'executor_failed';
