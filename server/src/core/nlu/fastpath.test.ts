@@ -1,0 +1,39 @@
+import { fastPath } from './fastpath';
+
+const S = { lastResults: ['A', 'B', 'C'] };
+// plan cases
+test('select by ordinal', () => expect(fastPath('Căn thứ 2 đi', S)).toEqual({ kind: 'select', index: 1 }));
+test('new listings', () => expect(fastPath('Có căn nào mới không?', { lastResults: [] })).toEqual({ kind: 'new_listings' }));
+test('single criterion edit', () =>
+  expect(fastPath('đổi ngân sách 15 triệu', { lastResults: [] })).toEqual({ kind: 'patch', items: [{ key: 'budget_max_vnd', raw: '15 triệu' }] }));
+test('free sentence → null (goes to model)', () =>
+  expect(fastPath('Tìm cho mình căn ở Bình Thạnh, 2 phòng, nuôi mèo', { lastResults: [] })).toBeNull());
+
+// edge cases
+test.each([['căn số 3', 2], ['chọn căn thứ nhất', 0], ['cái thứ hai nhé', 1], ['căn đầu tiên', 0], ['căn cuối', 2], ['xem căn 1', 0], ['can thu 2', 1]])(
+  'select %s', (t, i) => expect(fastPath(t, S)).toEqual({ kind: 'select', index: i }));
+test('ordinal outside results → null', () => expect(fastPath('căn thứ 5', S)).toBeNull());
+test('no results yet → select is not a fast path', () => expect(fastPath('căn thứ 2', { lastResults: [] })).toBeNull());
+test('weekday "thứ 2" is not an ordinal', () => expect(fastPath('thứ 2 này đi xem', S)).toBeNull());
+test.each(['có tin mới không', 'Có căn mới chưa?', 'co can nao moi khong'])('new listings: %s', (t) =>
+  expect(fastPath(t, S)).toEqual({ kind: 'new_listings' }));
+test.each([
+  ['tăng ngân sách lên 14tr', 'budget_max_vnd', '14tr'],
+  ['ngân sách tối đa 12 triệu thôi', 'budget_max_vnd', 'tối đa 12 triệu'],
+  ['đổi khu vực sang Quận 7', 'areas', 'Quận 7'],
+  ['đổi sang 3 phòng ngủ', 'bedrooms', '3 phòng ngủ'],
+  ['đổi ngày xem sang thứ 7 tuần sau', 'viewing_date', 'thứ 7 tuần sau'],
+  ['đổi giờ xem 15h', 'viewing_time', '15h'],
+])('patch: %s', (t, key, raw) => expect(fastPath(t, S)).toEqual({ kind: 'patch', items: [{ key, raw }] }));
+test('edit followed by more requests → null (model handles it)', () =>
+  expect(fastPath('đổi ngân sách 15 triệu rồi đặt lịch căn tốt nhất', S)).toBeNull());
+test('answer to pending question by label or value (diacritic-insensitive)', () => {
+  const q = { id: 'Q1', options: [{ label: 'Thứ 7, 19/12', value: '2026-12-19' }, { label: 'Chủ nhật, 20/12', value: '2026-12-20' }] };
+  expect(fastPath('chu nhat, 20/12', { ...S, pendingQuestion: q })).toEqual({ kind: 'answer', question_id: 'Q1', value: '2026-12-20' });
+  expect(fastPath('2026-12-19', { ...S, pendingQuestion: q })).toEqual({ kind: 'answer', question_id: 'Q1', value: '2026-12-19' });
+  expect(fastPath('tìm căn khác đi', { ...S, pendingQuestion: q })).toBeNull();
+});
+test('lower-bound budget edits go to budget_min_vnd', () =>
+  expect(fastPath('ngân sách từ 10 triệu trở lên', S)).toEqual({ kind: 'patch', items: [{ key: 'budget_min_vnd', raw: 'từ 10 triệu trở lên' }] }));
+test('raw is cut from the original text even when the value repeats a keyword ("giá" … "giá")', () =>
+  expect(fastPath('Giá tối đa 9 triệu', S)).toEqual({ kind: 'patch', items: [{ key: 'budget_max_vnd', raw: 'tối đa 9 triệu' }] }));
