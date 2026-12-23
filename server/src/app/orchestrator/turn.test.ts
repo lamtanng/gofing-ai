@@ -795,3 +795,39 @@ test('a card that was not carried out leaves no line', async () => {
   expect(o.confirmed(gate.get(book.id)!)).toEqual([]);
   expect(o.sessions.messages(o.sessions.current('R1', NOW.toISOString()).id)).toHaveLength(n);
 });
+
+// ---- "xong chưa?" ----
+const status = (text = 'xong chưa á', out: Partial<NluOutput> = {}) => withNlu({ intent: 'ask_status', ...out }).handleTurn({ text });
+test('ask_status with nothing booked or waiting says so', async () => {
+  expect(textOf((await status()).blocks)).toMatch(/chưa có lịch xem/);
+});
+test('ask_status while cards wait: both are named as waiting; nothing is carried out, re-created or searched', async () => {
+  const [book, msg] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  const r = await status('đặt lịch được chưa');
+  expect(textOf(r.blocks)).toContain(`Lịch xem ${book.params.listing_id} lúc T7 19/12`); expect(textOf(r.blocks)).toMatch(/chưa đặt[^.]*Xác nhận/);
+  expect(textOf(r.blocks)).toMatch(/Tin nhắn cho chủ nhà căn \S+ chưa gửi/);
+  expect(cardsOf(r.blocks)).toEqual([]); expect(listingsOf(r.blocks)).toEqual([]);
+  expect(gate.get(book.id)!.status).toBe('pending'); expect(gate.get(msg.id)!.status).toBe('pending');
+  expect(db.prepare('SELECT COUNT(*) n FROM bookings').get()).toEqual({ n: 0 });
+});
+test('ask_status after confirming: the viewing is booked and the message still waits; after both, one sentence says so', async () => {
+  const [book, msg] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  expect(gate.execute(book.id, book.token).ok).toBe(true);
+  expect(textOf((await status()).blocks)).toMatch(/^Đã đặt lịch xem \S+ lúc T7 19\/12 \d\d:\d\d\. Tin nhắn cho chủ nhà căn \S+ chưa gửi/);
+  const m = gate.get(msg.id)!;
+  expect(gate.execute(m.id, m.token).ok).toBe(true);
+  expect(textOf((await status()).blocks)).toMatch(/^Đã đặt lịch xem \S+ lúc T7 19\/12 \d\d:\d\d và đã gửi tin nhắn cho chủ nhà\.$/);
+});
+test('ask_status states nothing new: a patch or goal the model adds is ignored', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  const before = briefRepo.load('R1');
+  const r = await status('lịch chủ nhật xong chưa', { goals: ['book:best', 'search'], patch: [{ key: 'viewing_date', raw: 'chủ nhật', mode: 'explicit' }] });
+  expect(briefRepo.load('R1')).toEqual(before); expect(cardsOf(r.blocks)).toEqual([]);
+  expect(gate.get(book.id)).toMatchObject({ status: 'pending', params: { slot: book.params.slot } });
+});
+test('the model is told about a viewing that is already confirmed', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  gate.execute(book.id, book.token);
+  await status();
+  expect(stateSeen().booked).toMatch(/^T7 19\/12 \d\d:\d\d$/); expect(stateSeen().card).toBeUndefined();
+});
