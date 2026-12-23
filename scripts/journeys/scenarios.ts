@@ -113,7 +113,7 @@ export const JOURNEYS: Journey[] = [
     say('bình thạnh', { brief: { areas: [BT] } }),
     say('khoảng 11 triệu', { brief: { budget_max_vnd: [11 * TR, 12.1 * TR] } }),
     say('2 phòng', { brief: { bedrooms: 2 }, listings: true, all: { areas: [BT], br: 2 } }),
-    say('căn đầu tiên đi', { maxCalls: 0, ask: /ngày/i }),
+    say('căn đầu tiên đi', { maxCalls: 0, ask: /lúc nào/i }),
     say('thứ 7', { cards: ['book_viewing', 'send_message'], book: { slot: '2026-12-19' } }), book, send,
   ] },
   { id: 'B02', group: 'Tìm từ từ', who: 'Sinh viên ngân sách thấp', steps: [
@@ -163,7 +163,7 @@ export const JOURNEYS: Journey[] = [
     say('phải nuôi được mèo', { brief: { pet: 'cat' }, all: { pet: 'cat' } }),
     say('rộng từ 60m2 trở lên', { brief: { size_min_m2: 60 }, listings: true, hasNot: ['L002', 'L009', 'L016'] }),
     say('so sánh mấy căn này giúp mình', { text: /L0\d\d/ }),
-    say('chốt căn thứ 3', { maxCalls: 1, ask: /ngày/i }),
+    say('chốt căn thứ 3', { maxCalls: 1, ask: /lúc nào/i }),
     pick(0, { cards: ['book_viewing', 'send_message'] }),
   ] },
   { id: 'B10', group: 'Tìm từ từ', who: 'Mơ hồ về ngày giờ xem nhà', steps: [
