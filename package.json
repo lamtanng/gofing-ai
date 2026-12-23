@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p shared && tsc -p server"
+    "typecheck": "tsc -p shared && tsc -p server && tsc -p web"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
