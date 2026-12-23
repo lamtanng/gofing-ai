@@ -35,3 +35,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | — | Quãng đường nhiều nơi, nhãn giá cũ, giờ không trống, lỗi gọi model | ✅ Xong, chưa chạy lại 50 hành trình | server+shared 813/813, web 68/68 | [places-price-hour-errors](places-price-hour-errors.md) |
 | — | `DISABLED_STEPS` để so bước code với model | ✅ Xong | cùng lượt test trên | [disabled-steps](disabled-steps.md) |
 | — | Model biết màn hình đang có gì (`state`); đưa `DISABLED_STEPS` và 9 bản sửa vào `feat/prototype` | ✅ Xong, chưa chạy với model thật | `npm test` → 883/883; `MOCK=1` nlu-eval 42/81 → 45/81 sau khi code kiểm tra | [screen-state](screen-state.md) |
+| — | Báo sau khi xác nhận; nhãn `ask_status` trả lời "xong chưa?" | ✅ Xong, chưa chạy với model thật | `npm test` pass; `MOCK=1` nlu-eval 42/85 → 45/85 | [confirm-note-status](confirm-note-status.md) |
