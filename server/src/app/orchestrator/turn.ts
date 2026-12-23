@@ -60,7 +60,7 @@ const DEICTIC = /\b(?:nay|do|ay|kia)\b/;
 /** pending_question.resume_goals entry: the listing question to answer once the user picks a listing. */
 const INFO_GOAL = 'info:';
 /** Intents that never answer the pending question, whatever number the model attached. */
-const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info']);
+const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info', 'ask_status']);
 /** The question as stored with the session: goals on hold resume once it is answered. */
 type Pending = Question & { resume_goals?: string[] };
 const relaxChanges = (value: string): Change[] => JSON.parse(value.slice(value.indexOf('|') + 1)) as Change[];
@@ -446,6 +446,25 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.out.text = [COPY.need_list, t.out.text].filter(Boolean).join(' ');
   }
 
+  /** Viewings of this user that are confirmed and still ahead, oldest first. */
+  const upcoming = (t: Turn) => commits.bookings(t.viewer.user_id).filter((b) => new Date(b.slot) > t.now);
+
+  /**
+   * "Xong chưa?": answered from what was carried out and what still waits at the gate, never from the model.
+   * Nothing is created, carried out or searched here.
+   */
+  function statusFlow(t: Turn) {
+    const sent = commits.messages(t.viewer.user_id);
+    const booked = upcoming(t).slice(-3);
+    const lines = [
+      ...booked.map((b) => fill(sent.some((m) => m.listing_id === b.listing_id) ? COPY.status_booked_sent : COPY.done_booked, { id: b.listing_id, slot: slotLabel(b.slot) })),
+      ...(sent.length && !booked.some((b) => b.listing_id === sent.at(-1)!.listing_id) ? [fill(COPY.done_message, { id: sent.at(-1)!.listing_id })] : []),
+      ...d.gate.listPending().flatMap((c) => (c.action === 'book_viewing' ? [fill(COPY.status_wait_book, { id: String(c.params.listing_id), slot: slotLabel(String(c.params.slot)) })]
+        : c.action === 'send_message' ? [fill(COPY.status_wait_message, { id: String(c.params.listing_id) })] : [])),
+    ];
+    t.out.text = lines.length ? lines.join(' ') : COPY.status_none;
+  }
+
   function briefText(t: Turn): string {
     const list = BRIEF_KEYS.filter((k) => valueOf(t.brief, k) != null).map((k) => `${CRITERION_LABEL[k]} ${displayValue(k, valueOf(t.brief, k), undefined, t.now)}`);
     return list.length ? fill(COPY.brief_current, { list: list.join('; ') }) : COPY.brief_empty;
@@ -657,7 +676,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const several = pointedAt(t, nlu.refs.map((r) => r.index ?? -1));
     const compared = one && nlu.refs.length < 2 ? [one] : several;
 
-    if (intent === 'new_listings') newListingsFlow(t); // before any search goal the model may have added
+    if (intent === 'ask_status') statusFlow(t);
+    else if (intent === 'new_listings') newListingsFlow(t); // before any search goal the model may have added
     else if (aboutPlace) {
       // Every place with data gets its distances; one without is said to be missing (added below), and is the whole answer
       // when it is the only one. The comparison has room for a single distance, so it is added for a single place only.
@@ -694,7 +714,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function screenState(t: Turn): ScreenState {
     const slot = d.gate.listPending().find((c) => c.action === 'book_viewing')?.params.slot;
     const focus = t.session.last_results.indexOf(t.session.focus_listing_id ?? '') + 1;
-    return { list: t.session.last_results.length, ...(focus > 0 && { focus }), ...(typeof slot === 'string' && { card: slotLabel(slot) }) };
+    const booked = upcoming(t).at(-1)?.slot;
+    return { list: t.session.last_results.length, ...(focus > 0 && { focus }), ...(typeof slot === 'string' && { card: slotLabel(slot) }), ...(booked && { booked: slotLabel(booked) }) };
   }
 
   /**
@@ -759,6 +780,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
           booking: !!pending?.key?.startsWith('viewing_') || d.gate.listPending().some((c) => c.action === 'book_viewing'),
         });
         nlu = rec.nlu; nluIds = r.call_ids;
+        // A question about what was done states nothing new, whatever else the model put next to the label.
+        if (nlu.intent === 'ask_status') nlu = { ...nlu, goals: [], patch: [], refs: [], vague: [], places_raw: [] };
         if (r.failed) t.out.notices.push({ level: 'warn', text: COPY.llm_degraded });
         if (rec.named) t.named = rec.named;
       }
