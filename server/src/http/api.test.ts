@@ -205,3 +205,15 @@ test('reconcile off: the model output is used as it is', async () => {
   await withSteps('', reply); await chat('mình muốn ở Gò Vấp cho gần chỗ làm'); expect(await status()).toBe('confirmed');
   await withSteps('reconcile', reply); await chat('mình muốn ở Gò Vấp cho gần chỗ làm'); expect(await status()).toBe('inferred');
 });
+
+test('execute answers with what was done and the transcript ends with it; a refused execute adds nothing', async () => {
+  const [book] = cardsOf(await chat(SAMPLE));
+  const ex = () => app.inject({ method: 'POST', url: `/api/confirmations/${book.id}/execute`, payload: { token: book.token } });
+  const r = (await ex()).json();
+  expect(r.ok).toBe(true); expect(r.blocks).toEqual([{ type: 'text', text: expect.stringMatching(/^Đã đặt lịch xem /) }]);
+  const s = (await app.inject({ url: '/api/session' })).json();
+  expect(s.messages.at(-1)).toMatchObject({ role: 'assistant', blocks: r.blocks });
+  const again = await ex();
+  expect(again.statusCode).toBe(409); expect(again.json().blocks).toBeUndefined();
+  expect((await app.inject({ url: '/api/session' })).json().messages).toHaveLength(s.messages.length);
+});
