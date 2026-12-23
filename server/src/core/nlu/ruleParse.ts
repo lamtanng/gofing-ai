@@ -43,6 +43,8 @@ export function ruleParse(text: string): NluOutput {
     let phrase = orig.slice(m.index! + startRel, m.index! + m[0].length);
     const stop = foldSameLength(phrase).search(/\s(?:roi|va|de|bao xa|bao lau|nhe|nha|giup|cho minh)\b/);
     if (stop > 0) phrase = phrase.slice(0, stop);
+    const then = phrase.normalize('NFC').toLowerCase().search(/\sthì(?=\s|$)/); // accented only: "Thị Nghè" is a place
+    if (then > 0) phrase = phrase.slice(0, then);
     phrase = phrase.trim();
     if (!phrase || /^\d/.test(phrase) || /^(day|nhat|nhu)\b/.test(foldSameLength(phrase))) continue;
     const start = m.index! + startRel;
@@ -51,16 +53,14 @@ export function ruleParse(text: string): NluOutput {
   }
   const inLandmark = (i: number) => landmarkSpans.some((s) => i >= s.start && i < s.end);
 
-  // Areas: phrase after "ở/tại/khu (vực)"; else any area named outside landmark phrases.
+  // Areas: phrase after "ở/tại/khu (vực)"; else any area named outside landmark phrases ("ở gần X quận 11" is a landmark).
   let areas: string[] = [];
-  for (const m of f.matchAll(/(?:^|\s)(?:o|tai|khu vuc|khu)\s+([^,.;!?]+)/g)) {
-    const seg = orig.slice(m.index! + m[0].length - m[1].length, m.index! + m[0].length);
+  const masked = [...orig].map((ch, i) => (inLandmark(i) ? ' ' : ch)).join('');
+  for (const m of foldSameLength(masked).matchAll(/(?:^|\s)(?:o|tai|khu vuc|khu)\s+([^,.;!?]+)/g)) {
+    const seg = masked.slice(m.index! + m[0].length - m[1].length, m.index! + m[0].length);
     for (const a of findAreasInText(seg)) if (!areas.includes(a)) areas.push(a);
   }
-  if (!areas.length) {
-    const masked = [...orig].map((ch, i) => (inLandmark(i) ? ' ' : ch)).join('');
-    areas = findAreasInText(masked);
-  }
+  if (!areas.length) areas = findAreasInText(masked);
   if (areas.length) add('areas', areas.join('|'));
 
   for (const m of f.matchAll(MONEY)) {

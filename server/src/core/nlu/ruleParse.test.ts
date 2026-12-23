@@ -85,3 +85,9 @@ test('household phrase → bedrooms patch marked inferred; an explicit bedroom c
   expect(ruleParse('2 người lớn, cần 3 phòng ngủ').patch.find((x) => x.key === 'bedrooms')).toMatchObject({ raw: '3 phòng ngủ', mode: 'explicit' });
   expect(ruleParse('còn căn nào không').patch.find((x) => x.key === 'bedrooms')).toBeUndefined();
 });
+test('"ở gần X quận N": the district is part of the place, not a search area; the place name stops at "thì"', () => {
+  const r = ruleParse('ở gần tòa Sao Mai quận 11 thì căn nào gần hơn');
+  expect(r.patch.some((p) => p.key === 'areas')).toBe(false); expect(r.places_raw).toEqual(['tòa Sao Mai quận 11']);
+  expect(ruleParse('ở Gò Vấp gần chợ quận 3').patch.find((p) => p.key === 'areas')?.raw).toBe('Gò Vấp');
+  expect(ruleParse('gần cầu Thị Nghè').places_raw).toEqual(['cầu Thị Nghè']);
+});
