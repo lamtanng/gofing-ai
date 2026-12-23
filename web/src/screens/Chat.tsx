@@ -110,7 +110,7 @@ export function Chat({ restore, onShowPlan, onEditBrief }: Props) {
         return <p key={key} className="w-fit whitespace-pre-wrap rounded-2xl rounded-tl-md bg-white px-4 py-2.5 ring-1 ring-slate-200">{b.text}</p>;
       case 'listings':
         return (
-          <ol key={key} className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <ol key={key} className="space-y-3">
             {b.items.map((l, i) => (
               <li key={l.id}>
                 <ListingCard listing={l} position={b.items.length > 1 ? i + 1 : undefined} disabled={busy}
