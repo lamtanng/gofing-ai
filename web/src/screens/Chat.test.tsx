@@ -178,6 +178,23 @@ test('listings are numbered; booking from one names it by id; a home that alread
   await waitFor(() => expect(api.chat).toHaveBeenLastCalledWith({ text: 'Đặt lịch xem căn T002' }));
 });
 
+test('the only listing found can be booked from its card too', async () => {
+  const api = mockApi({ chat: () => reply([{ type: 'listings', items: [listing()] }]) });
+  chat(api);
+  await send('tìm nhà');
+  fireEvent.click(await screen.findByRole('button', { name: /^Đặt lịch xem/ }));
+  await waitFor(() => expect(api.chat).toHaveBeenLastCalledWith({ text: 'Đặt lịch xem căn T001' }));
+});
+
+test('one listing shown while its viewing time is being asked: the question is the way to book, no button on the card', async () => {
+  const ask: AssistantBlock = { type: 'question', id: 'missing_required:viewing_time', text: 'Bạn muốn xem lúc nào?', options: [{ label: 'T7 10/01 09:00', value: 'slot-a' }] };
+  const api = mockApi({ chat: () => reply([{ type: 'listings', items: [listing()] }, ask]) });
+  chat(api);
+  await send('lấy căn này');
+  expect(await screen.findByText('Bạn muốn xem lúc nào?')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Đặt lịch xem/ })).toBeNull();
+});
+
 test('dismissing a booking also closes the message that depended on it', async () => {
   const api = mockApi({ chat: () => reply([{ type: 'confirmation', card: bookingCard() }, { type: 'confirmation', card: messageCard() }]) });
   chat(api);

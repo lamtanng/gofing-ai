@@ -115,8 +115,10 @@ export function Chat({ restore, onShowPlan, onEditBrief }: Props) {
               <li key={l.id}>
                 <ListingCard listing={l} position={b.items.length > 1 ? i + 1 : undefined} disabled={busy}
                   // by id, not by position: an older list may no longer be the one the server counts in
-                  onBook={b.items.length > 1 && !blocks.some((x) => x.type === 'confirmation' && x.card.params.listing_id === l.id)
-                    ? () => say(`Đặt lịch xem căn ${l.id}`) : undefined} />
+                  // no button where the reply already books it: its card waits below, or the one listing shown is being asked its viewing time
+                  onBook={blocks.some((x) => (x.type === 'confirmation' && x.card.params.listing_id === l.id)
+                    || (x.type === 'question' && b.items.length === 1 && x.id.startsWith('missing_required:viewing_')))
+                    ? undefined : () => say(`Đặt lịch xem căn ${l.id}`)} />
               </li>
             ))}
           </ol>
