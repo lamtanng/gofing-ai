@@ -6,10 +6,10 @@ import { BRIEF_KEYS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
-import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict } from '../../core/brief/stateMachine';
+import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict, sameValue } from '../../core/brief/stateMachine';
 import { briefSummary } from '../../core/brief/summary';
 import { detectAmbiguities, REQUIRED_FOR_SEARCH } from '../../core/clarify/detect';
-import { pickQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
+import { pickQuestion, relaxQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
 import { normalizeArea } from '../../core/geo/area';
 import { detectFinancial, fastPath } from '../../core/nlu/fastpath';
 import { normalizePatch, type Vague } from '../../core/nlu/normalizePatch';
@@ -23,6 +23,7 @@ import { dedupeListings, type DedupeGroup } from '../../core/search/dedupe';
 import { isStalePrice, type Candidate, type Relaxation } from '../../core/search/filter';
 import { rankCandidates, type Ranked } from '../../core/search/rank';
 import { availableSlots } from '../../core/search/slots';
+import { applyChanges, suggestChanges, type Change } from '../../core/search/suggest';
 import { createCachedLlm } from '../agents/cachedLlm';
 import { runComposer, templateComposer, toComposerCard } from '../agents/composer';
 import { runNlu } from '../agents/nlu';
@@ -52,6 +53,11 @@ const GOAL_OF: Partial<Record<NluOutput['intent'], string>> = { compare: 'compar
 const DEICTIC = /\b(?:nay|do|ay|kia)\b/;
 /** pending_question.resume_goals entry: the listing question to answer once the user picks a listing. */
 const INFO_GOAL = 'info:';
+/** Intents that never answer the pending question, whatever number the model attached. */
+const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info']);
+/** The question as stored with the session: goals on hold resume once it is answered. */
+type Pending = Question & { resume_goals?: string[] };
+const relaxChanges = (value: string): Change[] => JSON.parse(value.slice(value.indexOf('|') + 1)) as Change[];
 type SearchResult = { ranked: Ranked[]; relaxed: Relaxation[]; groups: Map<string, DedupeGroup>; maybe: Map<string, string[]> };
 type Turn = {
   /** the user's message, PII-scrubbed */
@@ -232,10 +238,19 @@ export function createOrchestrator(d: OrchestratorDeps) {
   }
 
   // ---------- flows ----------
+  /** Nothing matches: say why, and offer the changes that do have results. */
+  function noResults(t: Turn) {
+    const count = (brief: Brief) => search({ ...t, brief }).ranked.length;
+    const areas = valueOf(t.brief, 'areas');
+    const emptyArea = Array.isArray(areas) && areas.length > 0 && count({ areas: t.brief.areas }) === 0;
+    t.out.text = emptyArea ? fill(COPY.result_none_area, { areas: areas.join(', ') }) : COPY.result_none;
+    t.question = relaxQuestion(suggestChanges(d.svc.all(), t.brief, t.now, count), optionSource(t));
+  }
+
   function searchFlow(t: Turn, n = SEARCH_SHOW, partial = false) {
     const s = search(t);
     const vs = showResults(t, s, n);
-    t.out.text = vs.length ? fill(partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length }) : COPY.result_none;
+    if (vs.length) t.out.text = fill(partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length }); else noResults(t);
   }
 
   /** A message card alone (no booking): template text without a time, 0 tokens. */
@@ -313,7 +328,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.out.listings = vs;
     t.shown = vs.map((v) => v.id);
     t.searched = true;
-    t.out.text = vs.length ? fill(COPY.new_found, { n: vs.length }) : COPY.new_none;
+    if (!s.ranked.length) noResults(t); else t.out.text = vs.length ? fill(COPY.new_found, { n: vs.length }) : COPY.new_none;
   }
 
   async function planFlow(t: Turn, plan: Plan, nlu: NluOutput, nluTokens: number) {
@@ -390,7 +405,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     }
     const r = await runPlan(plan, handlers, { budget, onUpdate: (s: Subtask) => plans.updateSubtask(plan.plan_id, s) });
     if (r.replan?.question) t.question = r.replan.question as Question;
-    if (!t.out.text) t.out.text = t.out.listings?.length ? fill(COPY.result_found, { n: st.s?.ranked.length ?? 0 }) : COPY.result_none;
+    if (st.s && !st.s.ranked.length) { noResults(t); t.resume = goals; }
+    else if (!t.out.text) t.out.text = t.out.listings?.length ? fill(COPY.result_found, { n: st.s?.ranked.length ?? 0 }) : COPY.result_none;
   }
 
   // ---------- quick replies ----------
@@ -406,6 +422,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
       for (const k of keys) t.brief = resolveConflict(t.brief, k, value === 'new' ? 'new' : 'old', t.now);
       return 'search';
     }
+    if (q.kind === 'relax') {
+      if (q.options.some((o) => o.value === value)) t.brief = applyChanges(t.brief, relaxChanges(value), t.now); // only what the server offered
+      return 'search';
+    }
     if (q.kind === 'stale_criterion' && key) {
       t.brief = value === 'remove' ? removeCriterion(t.brief, key) : confirmCriterion(t.brief, key, t.now);
       return 'search';
@@ -419,7 +439,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     }
     if (q.kind === 'unclear_reference') {
       if (!t.session.last_results.includes(value)) return 'search';
-      const info = (q as Question & { resume_goals?: string[] }).resume_goals?.find((g) => g.startsWith(INFO_GOAL));
+      const info = (q as Pending).resume_goals?.find((g) => g.startsWith(INFO_GOAL));
       if (info) infoFlow(t, value, info.slice(INFO_GOAL.length)); else selectFlow(t, value);
       return 'none';
     }
@@ -496,6 +516,25 @@ export function createOrchestrator(d: OrchestratorDeps) {
   /** The focused listing, only while it is still in the list the user sees. */
   const focusOf = (t: Turn) => t.session.last_results.find((id) => id === t.session.focus_listing_id);
 
+  /**
+   * Criteria the pending question asks about: stating one of them in words answers it, so it is applied directly
+   * instead of raising the same old/new question again. After "no results" any criterion is an answer.
+   */
+  const askedKeys = (t: Turn, q: Pending | null): BriefKey[] =>
+    q?.kind === 'relax' ? [...BRIEF_KEYS]
+      : q?.kind !== 'conflict' ? [] : q.key ? [q.key as BriefKey] : BRIEF_KEYS.filter((k) => t.brief[k]?.pending_conflict);
+
+  /** The option the model says the user chose (unless a stated value contradicts it), and what else the message states. */
+  function chosenOption(t: Turn, nlu: NluOutput, q: Pending | null, items: BriefPatchItem[]): { value: string; rest: BriefPatchItem[] } | undefined {
+    const value = q && nlu.answer && !NOT_AN_ANSWER.has(nlu.intent) ? q.options[nlu.answer - 1]?.value : undefined;
+    if (!q || value === undefined) return undefined;
+    const keys = q.key ? [q.key as BriefKey] : askedKeys(t, q);
+    const offered = (k: BriefKey): unknown[] => (q.kind === 'conflict' ? [t.brief[k]?.value, t.brief[k]?.pending_conflict?.value]
+      : q.kind === 'relax' ? relaxChanges(value).filter((c) => c.key === k).map((c) => c.value) : []);
+    const agrees = items.filter((i) => i.mode === 'explicit' && keys.includes(i.key)).every((i) => offered(i.key).some((v) => sameValue(v, i.value)));
+    return agrees ? { value, rest: items.filter((i) => !keys.includes(i.key)) } : undefined;
+  }
+
   // ---------- the turn ----------
   async function handleTurn(req: ChatRequest): Promise<ChatResponse> {
     const t0 = performance.now();
@@ -510,7 +549,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       out: { assumptions: [], notices: [], cards: [] }, vague: [], unresolvedRefs: [], intentUnknown: false,
       cardCreated: false, searched: false,
     };
-    const pending = session.pending_question as Question | null;
+    const pending = session.pending_question as Pending | null;
     let quick = req.quick_reply && pending && pending.id === req.quick_reply.question_id ? req.quick_reply : undefined;
     const userText = quick ? (pending!.options.find((o) => o.value === quick!.value)?.label ?? quick.value) : text || req.quick_reply?.value || '';
     sessions.addMessage(session.id, 'user', scrubPii(userText).text, null, now.toISOString());
@@ -526,28 +565,45 @@ export function createOrchestrator(d: OrchestratorDeps) {
       else if (fp?.kind === 'new_listings') newListingsFlow(t);
       else if (fp?.kind === 'patch') nlu = { intent: 'edit_brief', goals: ['search'], patch: fp.items.map((i) => ({ ...i, mode: 'explicit' as const })), refs: [], places_raw: [], vague: [] };
       else {
-        const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1) });
+        const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1),
+          ...(pending && { pending: { question: pending.text, options: pending.options.map((o) => o.label) } }) });
         nlu = r.output; nluIds = r.call_ids;
       }
     }
 
+    const norm = nlu && normalizePatch(nlu, now, d.svc.places());
+    const chosen = nlu && norm ? chosenOption(t, nlu, pending, norm.items) : undefined;
+    if (chosen) quick = { question_id: pending!.id, value: chosen.value };
+
     if (quick) {
+      const before = t.brief;
+      if (chosen) t.brief = applyPatch(t.brief, chosen.rest, now).brief;
       const next = answerQuestion(t, pending!, quick.value);
-      const resume = (pending as Question & { resume_goals?: string[] }).resume_goals;
-      if (next === 'search' && resume) {
-        // Conflict answered: resume the held goals once every conflict is settled (next conflict is asked otherwise).
-        if (BRIEF_KEYS.some((k) => t.brief[k]?.pending_conflict)) { t.resume = resume; t.out.text = COPY.conflict_hold; }
-        else await runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], ['areas']); // the settled criteria count as changed
+      // The model read the choice from free words: show what was understood, so a wrong reading can be fixed.
+      if (chosen) {
+        for (const k of BRIEF_KEYS) if (t.brief[k] && t.brief[k] !== before[k] && !t.brief[k]!.pending_conflict) assume(t, k, `${CRITERION_LABEL[k]}: ${displayValue(k, t.brief[k]!.value, t.brief[k]!.raw, now)}`);
+      }
+      const resume = pending!.resume_goals;
+      if (next === 'search' && BRIEF_KEYS.some((k) => t.brief[k]?.pending_conflict)) {
+        t.resume = resume ?? []; t.out.text = COPY.conflict_hold; // another conflict is still open: it is asked next
+      } else if (next === 'search' && resume) {
+        await runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], ['areas']); // the settled criteria count as changed
       } else if (next === 'search') searchFlow(t);
       else if (next === 'compare') await compareFlow(t, []);
-    } else if (nlu) {
-      const norm = normalizePatch(nlu, now, d.svc.places());
+    } else if (nlu && norm) {
       // The user did state a guessed value ("chục triệu"): against a saved criterion it must raise the old/new question, not be ignored.
       const saved = (key: BriefKey) => ['confirmed', 'stale'].includes(t.brief[key]?.status ?? '');
-      const items = norm.items.map((i) => (norm.guessed.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i));
+      const asked = askedKeys(t, pending);
+      const items = norm.items.map((i) => (norm.guessed.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i))
+        .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
       const applied = applyPatch(t.brief, items, now);
       t.brief = applied.brief;
       t.vague = norm.vague;
+      // The held question was answered in words: do what was on hold too, unless this message asks for that kind of goal itself.
+      if (applied.changed.some((k) => asked.includes(k))) {
+        const kinds = new Set(nlu.goals.map((x) => x.split(':')[0]));
+        nlu = { ...nlu, goals: [...nlu.goals, ...(pending?.resume_goals ?? []).filter((x) => !kinds.has(x.split(':')[0]))] };
+      }
       for (const key of applied.changed) {
         if (applied.conflicts.includes(key)) continue; // not applied yet: never state it as an assumption
         const it = norm.items.find((i) => i.key === key);

@@ -276,12 +276,14 @@ test('a guess that differs from a confirmed criterion asks old or new instead of
 });
 
 // ---- every nlu intent gets an answer ----
+let modelSaw: ReturnType<typeof llmReturning>;
 /** Same app and DB, but the model returns exactly this nlu output. */
 function withNlu(out: Partial<NluOutput>) {
   const svc = createListingService(db, 'secret');
   const tools = createTools({ svc, gate, now: () => NOW, bookedKeys: createCommitLogRepo(db).bookedKeys });
   const json = JSON.stringify({ intent: 'unknown', goals: [], patch: [], refs: [], places_raw: [], vague: [], ...out });
-  return createOrchestrator({ db, svc, gate, llm: llmReturning([json]), tools, telemetry: tel, clock: () => NOW, viewer: () => viewer, secret: 'secret' });
+  modelSaw = llmReturning([json]);
+  return createOrchestrator({ db, svc, gate, llm: modelSaw, tools, telemetry: tel, clock: () => NOW, viewer: () => viewer, secret: 'secret' });
 }
 const textOf = (bs: AssistantBlock[]) => ((bs.find((b) => b.type === 'text') as any)?.text ?? '') as string;
 /** What the user reads as the answer: the reply text or a comparison. A question or notice alone is not one. */
@@ -353,4 +355,80 @@ test('after "which listing?", picking one answers the original question instead 
   const q = questionOf((await withNlu({ intent: 'ask_listing_info' }).handleTurn({ text: 'có chỗ để xe không' })).blocks);
   const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[1].value } });
   expect(textOf(r.blocks)).toContain(q.options[1].value); expect(textOf(r.blocks)).toMatch(/chỗ để xe/); expect(cardsOf(r.blocks)).toEqual([]);
+});
+
+// ---- answering a pending question in words ----
+const toConflict = async () => { await o.handleTurn({ text: SEARCH }); return questionOf((await o.handleTurn({ text: 'còn ở gò vấp thì sao' })).blocks); };
+test('restating either value, or a third one, answers the conflict question instead of repeating it', async () => {
+  for (const [said, area] of [['gò vấp á', 'Gò Vấp'], ['vẫn ở bình thạnh nhé bạn', 'Bình Thạnh'], ['thôi ở phú nhuận luôn', 'Phú Nhuận']]) {
+    briefRepo.save('R1', {}); o.newSession();
+    expect((await toConflict()).id).toBe('conflict:areas');
+    const r = await o.handleTurn({ text: said });
+    expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/conflict/);
+    expect(briefRepo.load('R1').areas).toMatchObject({ value: [area], status: 'confirmed' }); expect(briefRepo.load('R1').areas!.pending_conflict).toBeUndefined();
+    expect(listingsOf(r.blocks).length).toBeGreaterThan(0); expect(listingsOf(r.blocks).every((l: any) => l.area.includes(area))).toBe(true);
+  }
+});
+test('an indirect answer ("cái mới đi"): the model sees the question, its choice is applied and shown', async () => {
+  await toConflict();
+  const r = await withNlu({ intent: 'edit_brief', answer: 2 }).handleTurn({ text: 'cái mới đi' });
+  expect(modelSaw.reqs[0].user).toContain('2. Gò Vấp');
+  expect(briefRepo.load('R1').areas).toMatchObject({ value: ['Gò Vấp'], status: 'confirmed' });
+  expect(assumptionsOf(r.blocks).map((a) => a.text)).toContain('Khu vực: Gò Vấp'); expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
+});
+test('a choice that is not on the list, or one attached to smalltalk, changes nothing', async () => {
+  await toConflict();
+  for (const out of [{ intent: 'edit_brief', answer: 9 }, { intent: 'smalltalk', answer: 2 }] as const) {
+    const r = await withNlu(out).handleTurn({ text: FREE });
+    expect(briefRepo.load('R1').areas?.value).toEqual(['Bình Thạnh']); expect(questionOf(r.blocks).id).toBe('conflict:areas');
+  }
+});
+
+// ---- no results: always a way forward ----
+const EMPTY = 'tìm căn ở Quận 11 2 phòng ngủ tối đa 10 triệu';
+test('no results → says why and offers changes; each button gives exactly the number of listings it promises', async () => {
+  const start = async () => { briefRepo.save('R1', {}); o.newSession(); return o.handleTurn({ text: EMPTY }); };
+  const r = await start(); const q = questionOf(r.blocks);
+  expect(textOf(r.blocks)).toMatch(/Quận 11.*chưa có tin/); expect(q.id).toMatch(/^relax/); expect(q.options.length).toBeGreaterThan(1);
+  for (const opt of q.options) {
+    await start();
+    const r2 = await o.handleTurn({ quick_reply: { question_id: q.id, value: opt.value } });
+    expect(textOf(r2.blocks)).toContain(`${/\((\d+) căn\)/.exec(opt.label)![1]} căn`); expect(listingsOf(r2.blocks).length).toBeGreaterThan(0);
+  }
+});
+test('typing a new area after "no results" just uses it; an option the server never offered is ignored', async () => {
+  const q = questionOf((await o.handleTurn({ text: EMPTY })).blocks);
+  await o.handleTurn({ quick_reply: { question_id: q.id, value: 'relax|[{"key":"areas","value":["Quận 1"]}]' } });
+  expect(briefRepo.load('R1').areas?.value).toEqual(['Quận 11']);
+  const r = await o.handleTurn({ text: 'vậy ở thủ đức đi bạn' });
+  expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/conflict/); expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual(['L023']);
+});
+test('a multi-step request with no results continues after a change is picked', async () => {
+  const q = questionOf((await o.handleTurn({ text: 'Tìm căn ở Quận 11 dưới 12 triệu 2 phòng ngủ và soạn tin nhắn cho chủ nhà căn tốt nhất' })).blocks);
+  expect(q.id).toMatch(/^relax/);
+  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[0].value } });
+  expect(cardsOf(r.blocks).map((c: any) => c.action)).toContain('send_message');
+});
+test('an answer in words also resumes the goals on hold, after a conflict and after no results', async () => {
+  const DRAFT = ' và soạn tin nhắn cho chủ nhà căn tốt nhất';
+  await o.handleTurn({ text: SEARCH });
+  expect(questionOf((await o.handleTurn({ text: `tìm căn ở Gò Vấp${DRAFT}` })).blocks).id).toBe('conflict:areas');
+  expect(cardsOf((await o.handleTurn({ text: 'gò vấp á' })).blocks).map((c: any) => c.action)).toContain('send_message');
+  briefRepo.save('R1', {}); o.newSession();
+  await o.handleTurn({ text: `${EMPTY}${DRAFT}` });
+  expect(cardsOf((await o.handleTurn({ text: 'vậy ở thủ đức đi bạn' })).blocks).map((c: any) => c.action)).toContain('send_message');
+});
+test('a stated value beats a contradicting choice from the model', async () => {
+  await toConflict();
+  await withNlu({ intent: 'edit_brief', answer: 1, patch: [{ key: 'areas', raw: 'phú nhuận', mode: 'explicit' }] }).handleTurn({ text: 'thôi phú nhuận đi' });
+  expect(briefRepo.load('R1').areas).toMatchObject({ value: ['Phú Nhuận'], status: 'confirmed' });
+});
+test('criteria stated along with the choice are kept: applied, or asked about when they conflict too', async () => {
+  await toConflict();
+  const r = await withNlu({ intent: 'edit_brief', answer: 2, patch: [{ key: 'size_min_m2', raw: 'từ 30m2', mode: 'explicit' }, { key: 'bedrooms', raw: '1 phòng ngủ', mode: 'explicit' }] })
+    .handleTurn({ text: 'cái mới đi, từ 30m2, 1 phòng ngủ' });
+  const b = briefRepo.load('R1');
+  expect(b.areas?.value).toEqual(['Gò Vấp']); expect(b.size_min_m2?.value).toBe(30); expect(b.bedrooms).toMatchObject({ value: 2, pending_conflict: { value: 1 } });
+  expect(questionOf(r.blocks).id).toBe('conflict:bedrooms'); expect(listingsOf(r.blocks)).toEqual([]);
+  expect(assumptionsOf(r.blocks).map((a) => a.key)).toEqual(expect.arrayContaining(['areas', 'size_min_m2'])); expect(assumptionsOf(r.blocks).map((a) => a.key)).not.toContain('bedrooms');
 });
