@@ -1154,6 +1154,19 @@ test('two listings pointed at (same owner): the question is answered for both', 
   expect(t).toMatch(/^Trong 2 căn/); expect(t).toContain(twice[0].id); expect(t).toContain(twice[1].id);
   for (const l of shown) if (!twice.includes(l)) expect(t).not.toContain(l.id);
 });
+test('asking for the owner\'s number: the model reads the topic, the reply says the number is hidden and what can be done', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await o.handleTurn({ text: 'lấy căn thứ 2' });
+  const r = await withNlu({ intent: 'ask_listing_info', topic: 'contact', refs: [{ raw: 'a này', by: 'current' }] }).handleTurn({ text: 'xin sđt a này đi' });
+  expect(textOf(r.blocks)).toMatch(new RegExp(`^${shown[1]}: .*đã được che.*đặt lịch xem.*soạn tin`)); expect(textOf(r.blocks)).not.toMatch(/phòng ngủ/);
+  expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual([shown[1]]); expect(cardsOf(r.blocks)).toEqual([]);
+});
+test('the topic survives "which listing?": picking the listing answers about the owner\'s number', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  const q = questionOf((await withNlu({ intent: 'ask_listing_info', topic: 'contact' }).handleTurn({ text: 'lấy sđt cho t với' })).blocks);
+  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: shown[0] } });
+  expect(textOf(r.blocks)).toMatch(new RegExp(`^${shown[0]}: .*đã được che`));
+});
 test('asked "which listing?" twice: the answer still goes to the question first asked', async () => {
   const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
   await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn hồi sáng', by: 'other' }] }).handleTurn({ text: 'căn hồi sáng có cho nuôi pet k' });

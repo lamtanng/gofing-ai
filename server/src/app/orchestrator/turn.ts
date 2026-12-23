@@ -1,8 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import type {
-  AssistantBlock, Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, Listing, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
+  AssistantBlock, Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, InfoTopic, Listing, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
 } from '@gofind/shared/contracts';
-import { BRIEF_KEYS } from '@gofind/shared/contracts';
+import { BRIEF_KEYS, INFO_TOPICS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
 import { isViewingDay, resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
@@ -64,6 +64,9 @@ const DEFAULT_N = 3;
 const GOAL_OF: Partial<Record<NluOutput['intent'], string>> = { compare: 'compare', draft_message: 'draft_message:best', book: 'book:best' };
 /** pending_question.resume_goals entry: the listing question to answer once the user picks a listing. */
 const INFO_GOAL = 'info:';
+/** … with the topic the model read for that question, so the answer after "which listing?" is the one first asked for. */
+const TOPIC_GOAL = 'info_topic:';
+const topicOf = (held: string[] | undefined) => INFO_TOPICS.find((x) => held?.includes(TOPIC_GOAL + x));
 /** … or: draft a message to its owner instead of booking it. */
 const DRAFT_GOAL = 'draft';
 const isUnread = (date: string | null | undefined, now: Date) => !date || !isViewingDay(date, now);
@@ -550,14 +553,14 @@ export function createOrchestrator(d: OrchestratorDeps) {
   }
 
   /** Answer a question about one listing from its stored fields, 0 extra tokens. */
-  function infoFlow(t: Turn, id: string, question: string) {
+  function infoFlow(t: Turn, id: string, question: string, topic?: InfoTopic) {
     const l = d.svc.byId(id);
     if (!l) { t.out.text = COPY.select_missing; return; }
     const v = viewOf(t, l);
     stillForRent(t, [id]);
     t.focus = id;
     t.out.listings = [v];
-    t.out.text = listingAnswer(v, question);
+    t.out.text = listingAnswer(v, question, topic);
   }
 
   /** The action needs one listing and the user did not say which: ask, offering the current list. */
@@ -780,7 +783,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     if (q.kind === 'unclear_reference') {
       if (!t.session.last_results.includes(value)) return 'search';
       const held = (q as Pending).resume_goals; const info = held?.find((g) => g.startsWith(INFO_GOAL));
-      if (info) infoFlow(t, value, info.slice(INFO_GOAL.length)); else if (held?.includes(DRAFT_GOAL)) draftFlow(t, value); else selectFlow(t, value);
+      if (info) infoFlow(t, value, info.slice(INFO_GOAL.length), topicOf(held)); else if (held?.includes(DRAFT_GOAL)) draftFlow(t, value); else selectFlow(t, value);
       return 'none';
     }
     if (!key) return 'search';
@@ -907,18 +910,19 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const pointed = [...new Set(nlu.refs.flatMap((r) => (r.index !== undefined && results[r.index] ? [results[r.index]] : [])))];
       const wholeList = !nlu.refs.length && !t.unresolvedRefs.length && results.length > 1 && (g.has('list') || /\bcan nao\b|\b(?:nhung|may|cac) can\b/.test(fold(t.text)));
       const many = action !== 'ask_listing_info' || t.named ? [] : pointed.length > 1 ? pointed : wholeList ? results : [];
-      const listText = many.length > 1 ? listAnswer(stillForRent(t, many).flatMap((id) => { const l = d.svc.byId(id); return l ? [viewOf(t, l)] : []; }), t.text, many !== results) : null;
+      const listText = many.length > 1 ? listAnswer(stillForRent(t, many).flatMap((id) => { const l = d.svc.byId(id); return l ? [viewOf(t, l)] : []; }), t.text, many !== results, nlu.topic) : null;
       if (listText) t.out.text = listText;
       else if (need === 'list') needList(t, missingForSearch);
       else if (need === 'two_listings') t.out.text = fill(COPY.need_two, { n: results.length });
       else if (need === 'listing') {
         askWhich(t); // the answer goes on with what was asked, not always with a booking
         // Asked "which listing?" a second time: the question first asked is still the one to answer, unless this message asks another.
-        const held = (t.session.pending_question as Pending | null)?.resume_goals?.find((x) => x.startsWith(INFO_GOAL));
-        if (action === 'ask_listing_info') t.resume = [held && !hasTopic(t.text) ? held : INFO_GOAL + t.text]; else if (action === 'draft_message') t.resume = [DRAFT_GOAL];
+        const before = (t.session.pending_question as Pending | null)?.resume_goals; const held = before?.find((x) => x.startsWith(INFO_GOAL));
+        const again = held && !hasTopic(t.text, nlu.topic), topic = again ? topicOf(before) : nlu.topic;
+        if (action === 'ask_listing_info') t.resume = [again ? held : INFO_GOAL + t.text, ...(topic ? [TOPIC_GOAL + topic] : [])]; else if (action === 'draft_message') t.resume = [DRAFT_GOAL];
       } else if (action === 'compare') await compareFlow(t, nlu.refs.map((r) => r.index ?? -1));
       else if (action === 'draft_message') draftFlow(t, which);
-      else if (action === 'ask_listing_info') infoFlow(t, which!, t.text);
+      else if (action === 'ask_listing_info') infoFlow(t, which!, t.text, nlu.topic);
       else selectFlow(t, which);
     } else if (!t.noPlace.length) { t.out.text = COPY.unknown_intent; t.intentUnknown = true; }
   }
