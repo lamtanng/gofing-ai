@@ -3,13 +3,16 @@ import { useState, type FormEvent } from 'react';
 import { BRIEF_KEYS, type BriefCriterion, type BriefKey, type CriterionStatus } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
 import { useApi } from '../api/context';
-import { vnDateTime } from '../format';
+import { vnDateTime, vnDay } from '../format';
 
 const LABELS: Record<BriefKey, string> = {
   areas: 'Khu vực', budget_max_vnd: 'Ngân sách tối đa', budget_min_vnd: 'Ngân sách tối thiểu', bedrooms: 'Phòng ngủ',
   pet: 'Thú cưng', landmark: 'Mốc địa điểm', size_min_m2: 'Diện tích tối thiểu', viewing_date: 'Ngày xem', viewing_time: 'Giờ xem',
 };
 const STATUS: Record<CriterionStatus, string> = { confirmed: 'Đã chốt', inferred: 'Suy đoán', missing: 'Chưa có', stale: 'Cần xác nhận lại' };
+const TONE: Record<CriterionStatus, string> = { confirmed: 'tag-ok', inferred: 'tag-warn', missing: 'tag-info', stale: 'tag-warn' };
+const SOURCES: Record<string, string> = { user_message: 'Bạn nói trong chat', quick_reply: 'Bạn bấm chọn', brief_editor: 'Bạn sửa ở đây' };
+const sourceText = (s?: string) => (!s ? '—' : s.startsWith('inferred_from') ? 'Suy từ câu của bạn' : SOURCES[s] ?? s);
 const PETS: Record<string, string> = { cat: 'Mèo', dog: 'Chó', both: 'Chó và mèo', none: 'Không nuôi' };
 
 function show(key: BriefKey, value: unknown, raw?: string): string {
@@ -17,7 +20,9 @@ function show(key: BriefKey, value: unknown, raw?: string): string {
   if ((key === 'budget_max_vnd' || key === 'budget_min_vnd') && typeof value === 'number') return formatVnd(value);
   if (key === 'pet') return PETS[String(value)] ?? String(value);
   if (key === 'size_min_m2') return `${String(value)} m²`;
-  if (key === 'landmark' && raw) return `${String(value)} (${raw})`;
+  // the place as the user called it; an edit made here stores a quoted id, which says nothing more than the id
+  if (key === 'landmark' && raw && !raw.startsWith('"')) return raw;
+  if (key === 'viewing_date') return vnDay(String(value));
   return Array.isArray(value) ? value.join(', ') : String(value);
 }
 
@@ -78,7 +83,7 @@ export function Brief() {
   function editor(key: BriefKey) {
     const common = { 'aria-label': `Giá trị ${LABELS[key]}`, className: 'field', value: text, autoFocus: true };
     return (
-      <form onSubmit={(e) => save(e, key)} className="flex gap-1">
+      <form onSubmit={(e) => save(e, key)} className="flex flex-wrap gap-1">
         {key === 'pet' ? (
           <select {...common} onChange={(e) => setText(e.target.value)}>
             <option value="">Chọn…</option>
@@ -97,26 +102,29 @@ export function Brief() {
   if (!brief.data) return <p className="text-slate-500">Đang tải…</p>;
 
   return (
-    <section className="panel space-y-3 overflow-x-auto">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Search Brief</h2>
+    <section className="panel space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold">Nhu cầu mình đang nhớ <span className="text-sm font-normal text-slate-500">Search Brief</span></h2>
+          <p className="text-sm text-slate-600">Mình tìm nhà theo các điều này, kể cả ở phiên sau. Sai chỗ nào bạn sửa hoặc xoá chỗ đó.</p>
+        </div>
         <button className="btn" disabled={busy}
           onClick={() => { if (window.confirm('Xoá toàn bộ trí nhớ về nhu cầu của bạn?')) void run(api.clearBrief); }}>
           Xoá toàn bộ trí nhớ
         </button>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <table className="table">
+      <table className="table [&_td]:align-middle max-md:block max-md:[&_tbody]:block max-md:[&_thead]:hidden max-md:[&_td]:border-0 max-md:[&_td]:p-0">
         <thead><tr><th>Tiêu chí</th><th>Giá trị</th><th>Trạng thái</th><th>Nguồn</th><th>Chốt lúc</th><th>Thao tác</th></tr></thead>
         <tbody>
           {BRIEF_KEYS.map((key) => {
             const c = brief.data[key];
             const conflict = c?.pending_conflict;
             return (
-              <tr key={key}>
-                <td>{LABELS[key]}</td>
+              <tr key={key} className="max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:border-t max-md:border-slate-200 max-md:py-3">
+                <td className="text-slate-600 max-md:w-full">{LABELS[key]}</td>
                 <td>
-                  {editing === key ? editor(key) : <span>{show(key, c?.value, c?.raw)}</span>}
+                  {editing === key ? editor(key) : <span className={c?.value === undefined || c.value === null ? 'text-slate-400' : 'font-medium'}>{show(key, c?.value, c?.raw)}</span>}
                   {c && conflict && (
                     <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-amber-800">
                       <span>Mâu thuẫn:</span>
@@ -129,17 +137,17 @@ export function Brief() {
                     </div>
                   )}
                 </td>
-                <td>{STATUS[c?.status ?? 'missing']}</td>
-                <td>{c?.source ?? '—'}</td>
-                <td>{c?.confirmed_at ? vnDateTime(c.confirmed_at) : '—'}</td>
-                <td>
+                <td><span className={`tag ${TONE[c?.status ?? 'missing']}`}>{STATUS[c?.status ?? 'missing']}</span></td>
+                <td className="text-slate-600 max-md:hidden" title={c?.source}>{sourceText(c?.source)}</td>
+                <td className="text-slate-600 max-md:hidden">{c?.confirmed_at ? vnDateTime(c.confirmed_at) : '—'}</td>
+                <td className="max-md:ml-auto">
                   <div className="flex gap-1">
-                    <button className="btn" disabled={busy} onClick={() => startEdit(key, c)}>Sửa</button>
+                    <button className="btn" disabled={busy} onClick={() => startEdit(key, c)}>{c && c.status !== 'missing' ? 'Sửa' : 'Thêm'}</button>
                     {(c?.status === 'inferred' || c?.status === 'stale') && (
                       <button className="btn" disabled={busy} onClick={() => run(() => api.patchBrief(key, c.value))}>Xác nhận</button>
                     )}
                     {c && c.status !== 'missing' && (
-                      <button className="btn" disabled={busy} onClick={() => run(() => api.deleteBrief(key))}>Xoá</button>
+                      <button className="btn-quiet" disabled={busy} onClick={() => run(() => api.deleteBrief(key))}>Xoá</button>
                     )}
                   </div>
                 </td>
