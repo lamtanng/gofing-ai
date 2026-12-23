@@ -36,10 +36,14 @@ test('the case set is usable: unique ids, every label measured on seen and unsee
   }
   for (const c of CASES) expect(Object.keys(c.want).length, c.id).toBeGreaterThan(0);
 });
-test('no case is a message the app answers without the model', () => {
+test('only the "shortcut" cases are messages the app answers without the model', () => {
   const ids = Array.from({ length: 5 }, (_, i) => `X${i}`);
   for (const c of CASES) {
-    expect(fastPath(c.text, { lastResults: ids.slice(0, c.ctx?.list ?? 0) }), c.id).toBeNull();
+    const fp = fastPath(c.text, { lastResults: ids.slice(0, c.ctx?.list ?? 0) });
+    if (c.label === 'shortcut') expect(fp, c.id).not.toBeNull(); else expect(fp, c.id).toBeNull();
     expect(detectFinancial(c.text), c.id).toBeNull();
   }
+});
+test('a case that says a listing is open says which one, and it is on the list', () => {
+  for (const c of CASES) if (c.ctx?.focus !== undefined) { expect(c.ctx.focus, c.id).toBeGreaterThanOrEqual(1); expect(c.ctx.focus, c.id).toBeLessThanOrEqual(c.ctx.list ?? 0); }
 });

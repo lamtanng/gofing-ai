@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NluOutput } from '../../shared/src/contracts';
 import { mockResponder } from '../../server/src/app/agents/mock';
-import { runNlu } from '../../server/src/app/agents/nlu';
+import { runNlu, type ScreenState } from '../../server/src/app/agents/nlu';
 import type { LlmLike } from '../../server/src/app/agents/types';
 import { normalizePatch } from '../../server/src/core/nlu/normalizePatch';
 import { reconcile } from '../../server/src/core/nlu/reconcile';
@@ -44,7 +44,9 @@ async function play(c: Case): Promise<Row> {
   const raw: string[] = [];
   const llm: LlmLike = { call: async (req) => { const r = await client.call(req); raw.push(safe(r.ok ? r.text : `ERROR ${r.error}`)); return r; } };
   const text = scrubPii(c.text).text;
-  const { output, source } = await runNlu(llm, { text, briefSummary: c.ctx?.brief ?? '', recent: c.ctx?.recent ?? [] });
+  // The same screen state the app would send: listings shown, the open one, and Saturday's viewing when a card waits.
+  const state: ScreenState = { list: c.ctx?.list ?? 0, ...(c.ctx?.focus && { focus: c.ctx.focus }), ...(c.ctx?.booking && { card: 'T7 19/12 10:00' }) };
+  const { output, source } = await runNlu(llm, { text, briefSummary: c.ctx?.brief ?? '', recent: c.ctx?.recent ?? [], state });
   const final = reconcile(output, text, { lastResults: listingIds.slice(0, c.ctx?.list ?? 0), listingIds, places: seed.places, booking: !!c.ctx?.booking }).nlu;
   const values = Object.fromEntries(normalizePatch(final, NOW, seed.places).items.map((i) => [i.key, i.value]));
   // A reading that came from the rule parser because the model failed twice is not the model's: it counts as a miss.
