@@ -2,6 +2,7 @@ import type { BriefKey } from '@gofind/shared/contracts';
 import { parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
+import { canonicalText, foldSameLength } from './spans';
 
 /** Structural subset of Task 11's Question: all the fast path needs. */
 export type PendingQuestion = { id: string; options: { label: string; value: string }[] };
@@ -11,14 +12,6 @@ export type FastPath =
   | { kind: 'new_listings' }
   | { kind: 'patch'; items: { key: BriefKey; raw: string }[] }
   | { kind: 'answer'; question_id: string; value: string };
-
-/** Lower-case, diacritic-free copy with the SAME length as `s`, so match indices map back to the original text. */
-function foldSameLength(s: string): string {
-  return [...s].map((ch) => {
-    const f = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
-    return f.length === 1 ? f : ch.toLowerCase().slice(0, 1) || ' ';
-  }).join('');
-}
 
 const TAIL = String.raw`(?:\s+(?:di|nhe|nha|nhe ban|thoi|a|giup minh|voi))*\s*[.!?]*\s*$`;
 const VERB = String.raw`(?:(?:doi|sua|chinh|cap nhat|tang|giam|chuyen)\s+)?`;
@@ -43,7 +36,7 @@ const COMPOUND = /[,;]|\b(roi|va|sau do|xong|dat lich|soan|nhan tin|tim)\b/;
  * Never guesses: an out-of-range ordinal or an unvalidated value is null, not a best effort.
  */
 export function fastPath(text: string, s: { lastResults: string[]; pendingQuestion?: PendingQuestion }): FastPath | null {
-  const orig = text.normalize('NFC').trim().replace(/\s+/g, ' ');
+  const orig = canonicalText(text);
   const f = foldSameLength(orig);
 
   if (s.pendingQuestion) {
