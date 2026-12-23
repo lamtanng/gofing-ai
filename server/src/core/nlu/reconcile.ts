@@ -65,7 +65,7 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   let goals = nlu.goals
     .map((g) => (target && /^(?:book|draft_message)(?::|$)/.test(g) ? `${g.split(':')[0]}:${target}` : g))
     .filter((g) => !g.startsWith('rank:') || Number(g.slice(5)) === count);
-  if (ASKS_BOOKING.test(f) && !NOT_A_REQUEST.test(f) && nlu.intent !== 'smalltalk' && nlu.intent !== 'ask_listing_info' && !goals.some((g) => g.startsWith('book'))) {
+  if (ASKS_BOOKING.test(f) && !NOT_A_REQUEST.test(f) && !['smalltalk', 'ask_listing_info', 'ask_status'].includes(nlu.intent) && !goals.some((g) => g.startsWith('book'))) {
     goals = [...goals, `book:${target ?? 'best'}`];
   }
 

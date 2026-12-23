@@ -107,3 +107,7 @@ test('a reference the model gives must be words of the message that are not the 
   for (const raw of ['T7 tuần này 18h', 'tôi', '18h']) expect(rec('vào T7 tuần này 18h đc k', { intent: 'book', goals: ['book:ref'], refs: [{ raw, index: 0 }], patch: when }).nlu.refs).toEqual([]);
   expect(rec('lấy căn ở giữa nha', { intent: 'select', refs: [{ raw: 'căn ở giữa', index: 1 }] }).nlu.refs).toEqual([{ raw: 'căn ở giữa', index: 1 }]);
 });
+test('asking whether the booking is done is not a request to book', () => {
+  expect(rec('đặt lịch được chưa bạn', { intent: 'ask_status' }).nlu.goals).toEqual([]);
+  expect(rec('đặt lịch xem căn 2 đi', { intent: 'unknown' }).nlu.goals).toEqual(['book:ref:2']);
+});
