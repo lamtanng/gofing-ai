@@ -652,7 +652,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.sayDistance = placeOnly && t.places.length > 0;
     // "căn này gần chợ không" without data for the place is still answered from the listing itself.
     const aboutPlace = placeOnly && (intent === 'ask_listing_info' ? t.places.length > 0 : t.noPlace.length > 0 || t.places.length > 0 || (!!placeOf(t.brief) && g.has('distance')))
-      && !['search', 'rank', 'book', 'draft_message'].some((x) => g.has(x));
+      && !['rank', 'book', 'draft_message'].some((x) => g.has(x)) && (!g.has('search') || g.has('distance'));
     const one = refIdx !== undefined || t.named || intent === 'ask_listing_info' ? target : undefined;
     const several = pointedAt(t, nlu.refs.map((r) => r.index ?? -1));
     const compared = one && nlu.refs.length < 2 ? [one] : several;
@@ -749,7 +749,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
           ...(pending && { pending: { question: pending.text, options: pending.options.map((o) => o.label) } }) });
         // What the message states outright (which listing, which day, how many, what is ruled out) is read by code and wins.
         const rec: ReturnType<typeof reconcile> = off('reconcile') ? { nlu: r.output } : reconcile(r.output, text, {
-          lastResults: session.last_results, listingIds: d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id), places: d.svc.places(),
+          lastResults: session.last_results, owners: session.last_results.flatMap((id) => { const l = d.svc.byId(id); return l ? [{ id, name: l.contact.name }] : []; }), listingIds: d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id), places: d.svc.places(),
           booking: !!pending?.key?.startsWith('viewing_') || d.gate.listPending().some((c) => c.action === 'book_viewing'),
         });
         nlu = rec.nlu; nluIds = r.call_ids;
@@ -798,7 +798,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const unsure = (key: BriefKey) => norm.guessed.includes(key) || (key.startsWith('budget_') && undecidedAmount(text));
       // Asking how far the listings on screen are from a place is not a wish to search near it: it never replaces a saved one.
       const wanted = new Set([nlu.intent, ...nlu.goals.map((x) => x.split(':')[0])]);
-      const onlyAsks = session.last_results.length > 0 && (wanted.has('compare') || wanted.has('distance')) && !['search', 'refine', 'rank', 'book', 'draft_message'].some((x) => wanted.has(x));
+      const onlyAsks = session.last_results.length > 0 && (wanted.has('distance') || (wanted.has('compare') && !wanted.has('search') && !wanted.has('refine')))
+        && !['rank', 'book', 'draft_message'].some((x) => wanted.has(x));
       const items = norm.items.map((i) => (i.key === 'landmark' && onlyAsks ? { ...i, mode: 'inferred' as const } : i)).map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true } : i))
         .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
       const applied = applyPatch(t.brief, items, now);
