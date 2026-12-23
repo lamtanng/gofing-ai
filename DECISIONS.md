@@ -60,7 +60,7 @@ Ghi lại các lựa chọn chính, phương án đã cân nhắc, lý do, và c
 | **Fast path bằng rule, khớp chặt** (nút bấm, "căn thứ N", "có căn mới?", sửa đúng 1 tiêu chí); câu tự do luôn gọi nlu | Rule hiểu rộng hơn để tiết kiệm thêm token | Rule bắt sai nguy hiểm hơn tốn thêm 1 lần gọi; câu ghép trả null để nlu xử lý | Bỏ sót vài cách nói ngắn lạ |
 | **Rule parser đủ để chạy nhiệm vụ mẫu ở mock mode** | Mock trả JSON cố định | Giám khảo chạy được ngay khi chưa nhập key; rule parser cũng là fallback khi nlu lỗi | Phải bảo trì hai đường hiểu câu cùng schema |
 | **Plan sinh từ template DAG trong code** (0 token) | Model planner sinh plan mỗi lượt | Ổn định, rẻ, không hard-code: DAG thay đổi theo `goals[]` và Brief. `validatePlan` sẵn sàng kiểm tra plan do model đề xuất nếu sau này thêm fallback | Ý định ngoài template chưa có plan (model planner fallback chưa làm) |
-| **Model trích cụm gốc**; ngày, mốc do code tính. Riêng khu vực và ngân sách, model gửi kèm `value`, code kiểm tra rồi mới dùng (`normalizePatch`) | Chỉ lấy cụm gốc (cách ban đầu); tin hẳn số của model | Rule không đọc được "chục triệu", "Thảo Điền"; model nhỏ có thể sai số 0 hoặc sai ngày, nên code thắng khi đọc được, còn lại là giả định có nút Sửa | Prompt nlu dài thêm ~60 token (ước lượng) mỗi lần gọi; khi không có model vẫn không hiểu các cách nói này |
+| **Model trích cụm gốc**; ngày, mốc do code tính. Riêng khu vực, ngân sách và thú cưng, model gửi kèm `value`, code kiểm tra rồi mới dùng (`normalizePatch`). Điều câu nói rõ (căn nào, ngày nào, bao nhiêu căn, trừ quận nào) thì code tự đọc và thắng model (`reconcile`) | Chỉ lấy cụm gốc (cách ban đầu); tin hẳn số của model | Rule không đọc được "chục triệu", "Thảo Điền"; model nhỏ có thể sai số 0 hoặc sai ngày, nên code thắng khi đọc được, còn lại là giả định có nút Sửa | Prompt nlu dài thêm ~60 token (ước lượng) mỗi lần gọi; khi không có model vẫn không hiểu các cách nói này |
 | **Gọi model từ backend**, key chỉ ở RAM backend | Gọi từ trình duyệt (đề cho phép giữ key trong tab) | Tránh lỗi CORS với Ollama/gateway; che SĐT và đo token tập trung một chỗ | Restart server là mất key (chấp nhận được) |
 | **Không tự sửa base URL** (`localhost` → `host.docker.internal`) | Tự đổi để "chạy được" | Đề yêu cầu key chỉ gửi tới URL user nhập. Chỉ gợi ý trong màn Cài đặt; compose có `extra_hosts: host.docker.internal:host-gateway` | Giám khảo phải tự nhập đúng URL |
 
@@ -150,6 +150,10 @@ Tóm tắt các mục "Lệch so với plan" trong `_specs/handover/task-*.md`. 
 | Test tay (0 kết quả) | Luôn gợi ý thay đổi khác, nhưng chỉ gợi ý những gì chắc chắn có kết quả (user duyệt 23/12/2026). Không có thì chỉ báo chưa có căn khớp |
 | Test tay (chưa có tiêu chí) | "Mình muốn thuê nhà": nêu số căn đang có rồi hỏi khu vực, không liệt kê vài căn bất kỳ (user duyệt 23/12/2026). Nhãn "Trong ngân sách" chỉ có khi user đã nêu ngân sách |
 | Kịch bản (đổi giờ xem) | Đổi ngày hoặc giờ khi đang có thẻ đặt lịch: huỷ thẻ cũ, làm thẻ mới cho đúng căn đó, giữ tin nhắn đã sửa (user duyệt 23/12/2026). Còn đang hỏi giữ ngày cũ hay mới thì chưa huỷ |
+| 50 hành trình (câu gốc thắng model) | Model trả sai chỉ số căn, bỏ sót ngày, tự thêm `rank:1` hoặc thêm quận: code đối chiếu với câu gốc trước khi dùng (`core/nlu/reconcile.ts`). Sai thì mất gì: câu nói lạ mà rule đọc nhầm sẽ đè lên cách hiểu đúng của model; đã giới hạn ở những mẫu rất rõ (mã tin có trong dữ liệu, "căn N", tên thứ, "trừ/không thích") |
+| 50 hành trình (thu hẹp khu vực) | "trừ Quận 7", hoặc chọn lại một phần các quận đã chốt, được áp thẳng, không hỏi "cũ hay mới" (lệch design §8.4: chỉ giá trị **mâu thuẫn** mới hỏi; thu hẹp thì không mâu thuẫn). Đổi sang quận khác vẫn hỏi. Hiện ở dòng giả định kèm nút Sửa |
+| 50 hành trình (chỉ nói ngày xem) | Câu chỉ đổi ngày/giờ xem khi đang có danh sách: đặt lịch cho căn câu đó nói tới, không rõ căn nào thì hỏi chọn căn, không tìm lại. "Căn tốt nhất" chỉ được tự chọn khi user nói vậy hoặc khi vừa tìm trong cùng câu |
+| 50 hành trình (prompt) | Prompt nlu dài thêm ~70 token ước lượng mỗi lần gọi (quy ước đếm căn, `exclude_areas`, `value` cho thú cưng); composer thêm ~55 (giá dạng chữ, `facts`). Đổi lại bớt các lượt hỏi lặp, mỗi lượt là một lần gọi nlu |
 | Review cuối (minor) | Nút "Bỏ qua" gọi `POST /api/confirmations/:id/cancel` (huỷ cả tin nhắn liên kết, có audit); lịch sử phiên hiện thẻ ở trạng thái hiện tại (token mới sau khi sửa); fixture chuyển ra `server/test/`, thêm `no-hardcode.test.ts` chặn id dữ liệu trong code production; chế độ JSON tự lùi cả khi provider trả 400 không nêu lý do (chỉ khi chưa dò được) |
 | Review cuối | Câu mới mâu thuẫn Brief đã chốt: không chạy gì trên giá trị cũ, hỏi 1 câu gộp mọi thay đổi, giữ goals rồi chạy tiếp khi user chọn; nhận diện SĐT rộng hơn (tối đa 3 ký tự ngăn cách, tiền tố `84` trần, số bàn `02x`), che cả `contact.name` và `area`, xoá hẳn SĐT (kể cả đã che) khỏi dữ liệu gửi model; tin nhắn không kèm lịch hẹn không có `{{slot}}`; "căn N" là tham chiếu; soạn tin / so sánh một bước chạy đúng việc; đặt cọc và trả giá bắt bằng code trước nlu, luôn chặn, có ghi audit |
 
@@ -180,7 +184,9 @@ Khi mâu thuẫn, thứ tự ưu tiên là design > plan > code. Các chỗ dư�
 **Hiểu câu tiếng Việt bằng rule**
 - `parseMoney` chỉ lấy biểu thức tiền đầu tiên; chưa hiểu tiền viết bằng chữ ("mười hai triệu").
 - `resolveDateTime` chưa hiểu "đầu tuần", "giữa tháng", "tuần sau nữa", "12h đêm"; câu có nhiều ngày chỉ lấy ngày đầu.
-- `ruleParse` chỉ lấy một giá trị cho mỗi tiêu chí, không hiểu phủ định phức tạp ("không cần ở Quận 1").
+- `ruleParse` chỉ lấy một giá trị cho mỗi tiêu chí. Loại trừ quận chỉ nhận "trừ", "ngoại trừ", "né", "loại", "không thích/muốn/lấy/chọn/ở"; cách nói khác ("không cần ở Quận 1", "tránh xa…") phải nhờ model (`exclude_areas`).
+- "Trừ quận X" được lưu thành danh sách các quận còn lại **đang có tin** lúc đó; tin đăng sau này ở một quận mới sẽ không tự vào danh sách.
+- So sánh do model viết vẫn có thể sai dù đã nhận `facts` đúng; bộ kiểm tra chỉ chặn sai đơn vị ("tỷ"), thiếu id, số điện thoại.
 - Không dấu: "can gio" có thể bị hiểu là huyện Cần Giờ.
 - Khu vực chỉ có bảng quận/huyện TP.HCM; phường, đường, tỉnh khác chỉ khớp khi dữ liệu ghi giống hệt.
 

@@ -128,7 +128,8 @@ sequenceDiagram
     M-->>O: JSON {intent, goals[], patch[raw, value?], refs[], places_raw[], vague[], answer?}
     Note over O: JSON sai → retry 1 lần (max_tokens ×1.5) → vẫn sai thì ruleParse
   end
-  O->>O: normalizePatch(nlu, now, places) → giá trị Brief + vague + noDataPlaces
+  O->>O: reconcile(nlu, câu gốc) → căn, ngày xem, số lượng, quận bị loại nói rõ trong câu do code đọc và thắng model
+  O->>O: normalizePatch(nlu, now, places) → giá trị Brief + vague + noDataPlaces + exclude
   O->>O: load → refreshStale → applyPatch → save (Brief state machine)
   O->>O: giải tham chiếu "căn thứ N" từ last_results
   alt ≥ 2 goal và đủ tiêu chí bắt buộc
@@ -317,7 +318,7 @@ Lịch sử chat đầy đủ không gửi cho model: trí nhớ dài hạn nằ
 
 ### 6.4 Tiền và ngày tiếng Việt do code tính
 
-Model **không bao giờ** tự quy đổi ngày: nlu chỉ trích cụm gốc (`raw: "thứ 7 này"`). Với **khu vực và ngân sách**, model gửi kèm `value` là cách nó hiểu cụm đó, và code (`normalizePatch`) kiểm tra lại:
+Model **không bao giờ** tự quy đổi ngày: nlu chỉ trích cụm gốc (`raw: "thứ 7 này"`). Với **khu vực, ngân sách và thú cưng**, model gửi kèm `value` là cách nó hiểu cụm đó, và code (`normalizePatch`) kiểm tra lại. `value` của khu vực chỉ được dùng khi cụm gốc không có tên quận nào code nhận ra (tên khu như "Thảo Điền"); cụm đã có tên quận thì chỉ lấy đúng các quận đó. Trước bước này, `reconcile` (`core/nlu/reconcile.ts`) đối chiếu JSON của model với câu gốc: mã tin hoặc số thứ tự căn, ngày xem, yêu cầu đặt lịch, quận bị loại ("trừ Quận 7") mà câu nói rõ thì code tự đọc và thắng; `rank:N` hay địa điểm mà câu không nêu thì bỏ:
 
 | Code đọc `raw` | `value` của model | Kết quả |
 |---|---|---|
@@ -390,7 +391,7 @@ Tin đại diện là bản có `price_updated_at` mới nhất, kèm `merged_id
 | `search` (hoặc có `rank`) | `search` (`code:search`) |
 | `rank:N` (hoặc có `search` + goal phía sau) | `rank` (`code:rank`), N mặc định `DEFAULT_SHORTLIST_N = 3`, tối đa 10 |
 | `distance[:landmark]` | `distance` (`code:geo`) |
-| `book[:best\|ref:N\|id:…]` | `slots` (`code:slots`), `decide` (`code:decide`), `gate_book` (`gate`) |
+| `book[:best\|ref\|ref:N\|id:…]` | `slots` (`code:slots`), `decide` (`code:decide`), `gate_book` (`gate`) |
 | `draft_message[:target]` | `compose` (`model:composer`, so sánh + tin nhắn), `gate_message` (`gate`) |
 | `compare` (không có `draft_message`) | `compose`, chỉ phần so sánh |
 
@@ -507,7 +508,7 @@ Design §8.4 ghi `total_budget` ước lượng `2600/800/3/30000`. Code sinh `1
 | L1 | Fast path bằng rule | `fastPath`: nút bấm, "căn thứ N", "có căn mới", sửa 1 tiêu chí → 0 token | Bỏ sót cách nói lạ | Chỉ nhận khi khớp chặt; câu ghép trả null → nlu |
 | L2 | Brief tóm tắt thay cho lịch sử | `briefSummary` (1 dòng) + vài tin gần nhất cắt 120 ký tự | Mất sắc thái hội thoại | Gửi kèm tin gần nhất đã che PII |
 | L3 | Code làm phần lớn việc | Lọc, gộp, xếp hạng, quãng đường, slot, plan: 8/10 bước của nhiệm vụ mẫu là code | — | Có test |
-| L4 | Thẻ rút gọn cho composer | `toComposerCard`: `id, area, price_tr, br, m2, km, stale, pet, feat` (ước lượng ~39 token/căn), chỉ top N | Không có mô tả | Đặc điểm trích bằng từ khoá vào `feat` |
+| L4 | Thẻ rút gọn cho composer | `toComposerCard`: `id, area, price, br, m2, km, stale, pet, feat` (`price` là chuỗi kèm đơn vị, ví dụ "10,2 triệu"), chỉ top N; kèm `facts` do code tính (căn rẻ nhất, rộng nhất, gần nhất) | Không có mô tả | Đặc điểm trích bằng từ khoá vào `feat` |
 | L5 | Template cho lượt thường (cách B) | `renderBlocks` + `COPY`: báo kết quả, hỏi 1 câu, nêu giả định, thẻ xác nhận | Văn hơi khô | Composer cho phần cần văn |
 | L6 | Gộp so sánh và tin nhắn vào 1 lần gọi | Khối `compose` với `parts: [compare, message]` | Output dài hơn | `max_tokens` 450 |
 | L7 | Output JSON ngắn, `max_tokens` chặt | `MAX_TOKENS = { nlu: 200, composer: 450, composerCompact: 225 }` | Có thể bị cắt | JSON sai → retry 1 lần với `max_tokens × 1.5`, `retry_of` |
@@ -539,11 +540,11 @@ Chỉ là **ước lượng** bằng chính hàm `estimateTokens` của dự án
 
 | Lần gọi | System | User (`<data>`) | Input ước lượng | Trần output (`max_tokens`) | Budget của nút |
 |---|---|---|---|---|---|
-| nlu (S1) | ~310 | ~78 | ~388 | 200 | 700 / 200 |
-| composer (S8) | ~143 | ~137 (3 thẻ rút gọn) | ~280 | 450 | 900 / 450 |
-| **Tổng** | | | **~668** | **≤ 650** | 1920 / 780 (có dự phòng) |
+| nlu (S1) | ~379 | ~78 | ~457 | 200 | 700 / 200 |
+| composer (S8) | ~185 | ~163 (3 thẻ rút gọn + facts) | ~348 | 450 | 900 / 450 |
+| **Tổng** | | | **~805** | **≤ 650** | 1920 / 780 (có dự phòng) |
 
-Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 682 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
+Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 805 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
 
 ---
 
@@ -679,7 +680,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **67 file, 767 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau đợt sửa theo 50 hành trình: **69 file, 815 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
@@ -1294,21 +1295,21 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | call_id | turn | agent | subtask_id | purpose | input_tokens | cached_input_tokens | output_tokens | usage_source | retry_of | latency_ms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `c-6cb5e35f…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 388 | 0 | 128 | estimated | — | 22 |
-| `c-014e7ab2…` | 1 | composer | S8 | compose | 294 | 0 | 116 | estimated | — | 2 |
+| `c-6cb5e35f…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 457 | 0 | 128 | estimated | — | 22 |
+| `c-014e7ab2…` | 1 | composer | S8 | compose | 348 | 0 | 116 | estimated | — | 2 |
 
 **Subtask so với ngân sách (`tasks[].subtasks[]`)**
 
 | id | agent | status | tokens_used | token_budget |
 |---|---|---|---|---|
-| S1 | model:nlu | done | 516 | 900 |
+| S1 | model:nlu | done | 585 | 900 |
 | S2 | code:brief | done | 0 | 0 |
 | S3 | code:search | done | 0 | 0 |
 | S4 | code:rank | done | 0 | 0 |
 | S5 | code:geo | done | 0 | 0 |
 | S6 | code:slots | done | 0 | 0 |
 | S7 | code:decide | done | 0 | 0 |
-| S8 | model:composer | done | 410 | 1350 |
+| S8 | model:composer | done | 464 | 1350 |
 | S9 | gate | waiting_confirmation | 0 | 0 |
 | S10 | gate | waiting_confirmation | 0 | 0 |
 
@@ -1316,4 +1317,4 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | calls | input_tokens | output_tokens | total_tokens | cache_hits | So với total_budget (1920 + 780) |
 |---|---|---|---|---|---|
-| 2 | 682 | 244 | 926 | 0 | 36% input, 31% output |
+| 2 | 805 | 244 | 1049 | 0 | 42% input, 31% output |
