@@ -18,7 +18,7 @@ export type PaceOpts = {
 export type PacedFetch = typeof fetch & { /** Rate refusals waited out so far. */ waits(): number };
 
 // Gateways wrap the provider's 429 in a 5xx ("http 503: [model] [429]: … exceeded your current quota … (reset after 2s)").
-const RATE = /\b429\b|quota|rate.?limit|too many requests/i;
+const RATE = /\b429\b|quota|rate.?limit|too many requests|high demand|overloaded|"UNAVAILABLE"/i; // or: the model is overloaded for now
 const RESET = /reset after (\d+(?:\.\d+)?)\s*s/i;
 
 export function pacedFetch(inner: typeof fetch, o: PaceOpts = {}): PacedFetch {
