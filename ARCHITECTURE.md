@@ -683,7 +683,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **72 file, 859 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **71 file, 854 test pass**, `npm run typecheck` sạch.
 
 Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (73 câu có đáp án, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật.
 

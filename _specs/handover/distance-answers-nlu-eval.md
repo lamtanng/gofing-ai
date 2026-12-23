@@ -32,7 +32,7 @@ Lỗi 1 do chính bản sửa `reconcile` trước đó gây ra (xem `journeys-f
 
 ## Test
 
-- `npx vitest run server shared` → 61 file, 792/792. `npx vitest run web` → 11 file, 67/67. `npm run typecheck` sạch.
+- `npm test` trên `feat/prototype` → 71 file, 854/854; `npm run typecheck` sạch. (Nhánh `feat/share-gateway` có thêm 1 file, 5 test của cổng chia sẻ: 859/859.)
 - `MOCK=1 node --import tsx scripts/journeys/run.ts` → 18/50, 0 lỗi cổng loại, 79 kỳ vọng trượt (bằng trước khi sửa: không hành trình nào tệ đi).
 - `MOCK=1 node --import tsx scripts/nlu-eval/run.ts` → bộ luật đọc đúng 35/73 câu; sau khi code kiểm 38/73 (câu đã thấy 20/36, câu mới 18/37). Đây là mốc của **bộ luật**, không phải của model.
 - Hai script đã chạy thử với một provider giả trả JSON cố định để kiểm tra phần ghi log và báo cáo. **Chưa chạy với model thật**: cần key của user.
