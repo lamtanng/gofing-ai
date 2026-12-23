@@ -144,3 +144,14 @@ test('districts given in separate entries are all kept, in order, once each', ()
   const mixed = normalizePatch(nlu([e('areas', 'Gò Vấp'), { ...e('areas', 'Thảo Điền'), value: ['Thủ Đức'] }]), THU, []);
   expect(mixed.items[0].value).toEqual(['Gò Vấp', 'Thủ Đức']); expect(mixed.guessed).toEqual(['areas']);
 });
+
+test('area words with no district spelled right: the nearest district is used as a guess, before the model\'s own list', () => {
+  const typo = normalizePatch(nlu([e('areas', 'phú nhận dứi 11 chiệu')]), THU, []);
+  expect(val(typo, 'areas')).toEqual(['Phú Nhuận']); expect(typo.guessed).toContain('areas'); expect(typo.vague).toEqual([]);
+  expect(val(normalizePatch(nlu([e('areas', 'bthạnh or pn')]), THU, []), 'areas')).toEqual(['Bình Thạnh', 'Phú Nhuận']);
+  // the words win over a list the model made up
+  expect(val(normalizePatch(nlu([{ key: 'areas', raw: 'phú nhận', value: ['Quận 1'], mode: 'explicit' }]), THU, []), 'areas')).toEqual(['Phú Nhuận']);
+  // a district spelled right is not guessed around
+  const exact = normalizePatch(nlu([e('areas', 'gò vấp')]), THU, []);
+  expect(val(exact, 'areas')).toEqual(['Gò Vấp']); expect(exact.guessed).not.toContain('areas');
+});

@@ -1,5 +1,5 @@
 import type { Place } from '@gofind/shared/contracts';
-import { AREAS, findAreasInText, matchArea, normalizeArea, resolvePlace } from './area';
+import { guessAreas, AREAS, findAreasInText, matchArea, normalizeArea, resolvePlace } from './area';
 
 const P01: Place = { id: 'P01', name: 'Chợ Bến Thành', aliases: ['quận 1', 'q1', 'trung tâm'], lat: 10.7725, lng: 106.698 };
 const P02: Place = { id: 'P02', name: 'Sân bay Tân Sơn Nhất', aliases: ['sân bay', 'TSN'], lat: 10.8185, lng: 106.6588 };
@@ -88,4 +88,16 @@ test('place: no partial guessing', () => {
   expect(resolvePlace('chợ', [P01])).toEqual({ no_data: true, raw: 'chợ' });
   expect(resolvePlace('', [P01])).toEqual({ no_data: true, raw: '' });
   expect(resolvePlace('quận 1', [])).toEqual({ no_data: true, raw: 'quận 1' });
+});
+
+test('guessAreas: a district written one letter off, squeezed together or by its initials, inside words already known to be about an area', () => {
+  expect(guessAreas('phú nhận dứi 11 chiệu')).toEqual(['Phú Nhuận']);
+  expect(guessAreas('bthạnh or pn')).toEqual(['Bình Thạnh', 'Phú Nhuận']);
+  expect(guessAreas('govap')).toEqual(['Gò Vấp']);
+  expect(guessAreas('tan bin, thủ đưc')).toEqual(['Tân Bình', 'Thủ Đức']);
+});
+test('guessAreas never picks between two districts, and "2 pn" is a number of bedrooms', () => {
+  expect(guessAreas('binh hanh')).toEqual([]); // Bình Thạnh and Bình Chánh are both one letter away
+  expect(guessAreas('2 pn gần trung tâm')).toEqual([]);
+  expect(guessAreas('chỗ nào cũng được')).toEqual([]);
 });

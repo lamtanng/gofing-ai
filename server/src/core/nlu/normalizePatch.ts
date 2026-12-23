@@ -2,7 +2,7 @@ import type { BriefKey, BriefPatchItem, NluOutput, PetWish, Place } from '@gofin
 import { parseMoney } from '@gofind/shared/normalize/money';
 import { isViewingDay, resolveDateTime, type DateParse } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
-import { findAreasInText, normalizeArea, resolvePlace } from '../geo/area';
+import { findAreasInText, guessAreas, normalizeArea, resolvePlace } from '../geo/area';
 import { householdRooms } from './household';
 
 export type Vague = { key: string; raw: string };
@@ -95,17 +95,20 @@ export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { it
   for (const { key, raw, value, plain, mode } of nlu.patch) {
     switch (key) {
       case 'areas': {
-        const named = [...new Set(raw.split(/\||,|\bhoặc\b|\bhoac\b|\bvà\b|\bva\b|\//i).flatMap(areasIn))];
+        const spans = raw.split(/\||,|\bhoặc\b|\bhoac\b|\bvà\b|\bva\b|\//i);
+        const named = [...new Set(spans.flatMap(areasIn))];
         const areas = wanted(named);
-        // Districts the user named are the whole answer; the model's value only stands in for a name the table lacks.
-        const guess = named.length ? [] : wanted(Array.isArray(value) ? [...new Set(value.flatMap(areasIn))] : []);
+        // A span with no district spelled right may hold one written a letter off or squeezed together ("phú nhận",
+        // "bthạnh"): the words still come first. Only then does the model's value stand in for a name the table lacks.
+        const near = wanted([...new Set(spans.filter((s) => !areasIn(s).length).flatMap(guessAreas))].filter((a) => !named.includes(a)));
+        const guess = near.length ? near : named.length ? [] : wanted(Array.isArray(value) ? [...new Set(value.flatMap(areasIn))] : []);
         const before = items.find((i) => i.key === 'areas'); // the model may give one entry per district
         if (before && (areas.length || guess.length)) {
           before.value = [...new Set([...(before.value as string[]), ...areas, ...guess])];
           before.raw = `${before.raw}, ${raw}`;
           if (guess.length && !guessed.includes('areas')) { before.mode = 'inferred'; guessed.push('areas'); }
-        } else if (areas.length) push('areas', areas, mode, raw);
-        else if (guess.length) pushGuess('areas', guess, raw);
+        } else if (guess.length) pushGuess('areas', [...areas, ...guess], raw);
+        else if (areas.length) push('areas', areas, mode, raw);
         else if (!named.length) vague.push({ key, raw });
         break;
       }

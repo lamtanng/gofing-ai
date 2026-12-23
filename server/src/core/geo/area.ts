@@ -64,6 +64,42 @@ export function findAreasInText(text: string): string[] {
   return out;
 }
 
+/** One letter added, dropped or changed. */
+export function oneLetterApart(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const [x, y] = a.length >= b.length ? [a, b] : [b, a];
+  return x.slice(i + 1) === y.slice(x.length === y.length ? i + 1 : i);
+}
+
+/** Squeezed spellings of a named district: "binhthanh", "bthanh", and the short forms. */
+const SQUEEZED: Record<string, string> = Object.fromEntries([
+  ...Object.entries(BY_FOLDED).flatMap(([f, name]) => { const [a, b] = f.split(' '); return [[a + b, name], [a[0] + b, name]]; }),
+  ...Object.entries(ABBR),
+]);
+/** Long enough that one wrong letter still points at one district ("phu nhan"); "cu chi" is one letter from everyday words. */
+const FUZZY = Object.keys(BY_FOLDED).filter((f) => f.length >= 8);
+
+/**
+ * Districts written one letter off ("phú nhận"), squeezed together ("govap", "bthạnh") or as initials ("pn"). Only for
+ * words already known to be about an area (the model's area span): in free text "bt" or "pn" mean other things.
+ * Never picks between two districts.
+ */
+export function guessAreas(text: string): string[] {
+  const ws = clean(text).split(' ').filter(Boolean);
+  const out: string[] = [];
+  const add = (a: string) => { if (!out.includes(a)) out.push(a); };
+  for (let i = 0; i < ws.length; i++) {
+    const pair = i + 1 < ws.length ? `${ws[i]} ${ws[i + 1]}` : '';
+    const near = BY_FOLDED[pair] ? [pair] : FUZZY.filter((f) => f[0] === pair[0] && f.split(' ')[1][0] === ws[i + 1]?.[0] && oneLetterApart(pair, f));
+    if (near.length === 1) { add(BY_FOLDED[near[0]]); i++; continue; }
+    if (/^\d+$/.test(ws[i - 1] ?? '')) continue; // "2 pn" counts bedrooms
+    if (SQUEEZED[ws[i]]) add(SQUEEZED[ws[i]]);
+  }
+  return out;
+}
+
 /** Canonical district name for a value such as "Q. Bình Thạnh", "binh thanh", "q1", "PN"; null when not a known district. */
 export function normalizeArea(text: string): string | null {
   return wholeArea(text) ?? findAreasInText(text)[0] ?? null;

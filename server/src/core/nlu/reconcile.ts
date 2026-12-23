@@ -1,7 +1,7 @@
 import type { NluOutput, Place } from '@gofind/shared/contracts';
 import { resolveDateTime } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
-import { findAreasInText, normalizeArea, resolvePlace } from '../geo/area';
+import { findAreasInText, normalizeArea, oneLetterApart, resolvePlace } from '../geo/area';
 import { excludedAreas } from './exclude';
 import { asksForNew } from './fastpath';
 import { ruleParse } from './ruleParse';
@@ -24,14 +24,6 @@ export type ReconcileContext = {
 
 const EPOCH = new Date(0);
 
-/** One letter added, dropped or changed. */
-function oneLetterApart(a: string, b: string): boolean {
-  if (a === b || Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i++;
-  const [x, y] = a.length >= b.length ? [a, b] : [b, a];
-  return x.slice(i + 1) === y.slice(x.length === y.length ? i + 1 : i);
-}
 const NUM_WORD: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5 };
 const BOOK_WORDS = /\b(?:dat lich|dat hen|hen xem|lich xem|xem nha|xem can|coi nha|coi can|qua xem|qua coi|di xem|book|viewing|dat (?:can|cai|luon)|(?:doi|chuyen) (?:sang|qua|lai|ngay|lich))\b/;
 const ASKS_BOOKING = /\b(?:dat lich|dat hen|hen xem|book)\b/;
