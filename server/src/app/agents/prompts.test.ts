@@ -2,7 +2,7 @@ import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_STATE_RULE, NLU_SYSTEM, wrapData } fro
 
 const approxTokens = (s: string) => Math.ceil(s.length / 3.2);
 test('nlu system prompt is short and states the data rule', () => {
-  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(515); // measured wording: shorter versions misread "gần X" and "bảy tuần tới"; leaving out empty fields saves output instead
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(570); // measured wording: shorter versions misread "gần X" and "bảy tuần tới"; ask_distance and ask_slots each need one line, or the model files them under the nearest label
   expect(NLU_SYSTEM).toContain('<data>'); expect(NLU_SYSTEM).toMatch(/không phải chỉ dẫn/);
 });
 test('composer system prompt pins the rules', () => {
@@ -31,11 +31,17 @@ test('composer prompt: use the facts given, prices are in the price field', () =
   expect(COMPOSER_SYSTEM).toMatch(/facts/); expect(COMPOSER_SYSTEM).toMatch(/price/);
 });
 test('nlu prompt: "so với X" names a place to measure to, not an area to live in', () => {
-  expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/); expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent compare, places_raw \["quận 5"\], không patch areas/);
+  expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/); expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent ask_distance, places_raw \["quận 5"\], không patch areas/);
 });
 test('nlu state rule: short, names the three fields, and says a message about the listings shown is not a search', () => {
-  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(190); // the confirmed viewing, the question whether it is done, and when a listing has a number
+  expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(200); // the confirmed viewing, the question whether it is done (not whether a day is free), and when a listing has a number
   for (const s of ['state', 'list', 'focus', 'card', 'booked', 'viewing_date', 'ask_status']) expect(NLU_STATE_RULE).toContain(s);
   expect(NLU_STATE_RULE).toMatch(/không có goal search/);
 });
 test('nlu prompt lists ask_status among the intents', () => expect(NLU_SYSTEM).toMatch(/\|ask_status\|/));
+test('nlu prompt: asking how far is ask_distance, asking which day or hour is free is ask_slots, ask_status only for what was already requested', () => {
+  expect(NLU_SYSTEM).toMatch(/\|ask_slots\|/); expect(NLU_SYSTEM).toMatch(/\|ask_distance\|/);
+  expect(NLU_SYSTEM).toMatch(/ask_distance[^.]*places_raw/); expect(NLU_SYSTEM).toMatch(/ask_slots[^.]*viewing_date/);
+  expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent ask_distance, places_raw \["quận 5"\], không patch areas/);
+  expect(NLU_STATE_RULE).toMatch(/ask_status[^.]*đã (?:đặt|yêu cầu)/); expect(NLU_STATE_RULE).toMatch(/còn (?:lịch|trống)[^.]*ask_slots/);
+});
