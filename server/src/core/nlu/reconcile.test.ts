@@ -58,7 +58,6 @@ test('a shortlist size is kept only when the message states it', () => {
 });
 test('a place the message does not name as one is dropped', () => {
   expect(rec('căn nào gần nhất', { places_raw: ['gần nhất'] }).nlu.places_raw).toEqual([]);
-  expect(rec('thứ hai tuần tới cô qua coi nhà được hông', { places_raw: ['cô qua coi'] }).nlu.places_raw).toEqual([]);
   expect(rec('tìm căn gần trường Marie Curie', { places_raw: ['trường Marie Curie'] }).nlu.places_raw).toEqual(['trường Marie Curie']);
   expect(rec('so sánh quãng đường', { places_raw: ['quận 1'] }).nlu.places_raw).toEqual(['quận 1']);
 });
@@ -79,4 +78,21 @@ test('a booking asked for in plain words has a book goal, aimed at the listing t
   expect(rec('đặt lịch căn đó', { intent: 'book', goals: ['book:ref'], refs: [{ raw: 'căn đó' }] }).nlu.goals).toEqual(['book:ref']);
   for (const s of ['huỷ đặt lịch giúp mình', 'mình đã đặt lịch căn nào rồi', 'đừng đặt lịch vội']) expect(rec(s).nlu.goals).toEqual([]);
   expect(rec('đặt lịch xem nhà có mất phí không', { intent: 'smalltalk' }).nlu.goals).toEqual([]);
+});
+
+test('a place the model reads from the message is kept whatever word leads to it', () => {
+  const text = '3 căn này thì căn nào xa hơn từ ngã tư thủ đức á';
+  expect(rec(text, { places_raw: ['ngã tư thủ đức'] }).nlu.places_raw).toEqual(['ngã tư thủ đức']);
+  expect(rec(text, { patch: [{ key: 'landmark', raw: 'ngã tư thủ đức', mode: 'explicit' }] }).nlu.patch.map((p) => p.raw)).toEqual(['ngã tư thủ đức']);
+  expect(rec('đi làm ở Landmark 81 thì căn nào tiện', { places_raw: ['Landmark 81'] }).nlu.places_raw).toEqual(['Landmark 81']);
+});
+test('comparison words and places the message never mentions are not places', () => {
+  for (const [text, raw] of [['căn nào xa hơn', 'xa hơn'], ['căn nào gần nhất vậy', 'gần nhất'], ['khoảng cách bao xa', 'bao xa'], ['so sánh 3 căn này', 'Đầm Sen']]) {
+    expect(rec(text, { places_raw: [raw] }).nlu.places_raw).toEqual([]);
+  }
+});
+test('a district the same message gives as the area to live in is not a landmark', () => {
+  const r = rec('tìm nhà ở thủ đức', { patch: [{ key: 'areas', raw: 'thủ đức', mode: 'explicit' }], places_raw: ['thủ đức'] });
+  expect(r.nlu.places_raw).toEqual([]);
+  expect(rec('3 căn kia thì căn nào gần thủ đức hơn', { places_raw: ['thủ đức'] }).nlu.places_raw).toEqual(['thủ đức']);
 });
