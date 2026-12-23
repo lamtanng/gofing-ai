@@ -32,6 +32,15 @@ export function confirmationRoutes(app: FastifyInstance, c: Ctx) {
     }
   });
 
+  /** User dismissed the card: it (and a linked message) can no longer execute. */
+  app.post<{ Params: { id: string } }>('/api/confirmations/:id/cancel', async (req, reply) => {
+    const card = c.gate.get(req.params.id);
+    if (!card) return reply.code(404).send({ ok: false, reason: 'not_found' });
+    if (card.status !== 'pending') return reply.code(409).send({ ok: false, reason: card.status === 'used' ? 'used' : 'cancelled' });
+    c.gate.cancel(card.id);
+    return c.gate.get(card.id);
+  });
+
   /** The only commit path: params are read from the DB by the gate; the client sends only id + token. */
   app.post<{ Params: { id: string } }>('/api/confirmations/:id/execute', async (req, reply) => {
     const { token } = ExecBody.parse(req.body ?? {});

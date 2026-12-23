@@ -145,3 +145,20 @@ test('a key never reaches a host other than the configured base url', async () =
   expect(fetched.length).toBeGreaterThan(0);
   expect(fetched.every((f) => f.url.startsWith('http://x/v1'))).toBe(true);
 });
+test('cancel endpoint: card (and its linked message) can no longer execute; unknown 404; used 409', async () => {
+  const [book, msg] = cardsOf(await chat(SAMPLE));
+  expect((await app.inject({ method: 'POST', url: `/api/confirmations/${book.id}/cancel` })).json()).toMatchObject({ id: book.id, status: 'cancelled' });
+  const ex = await app.inject({ method: 'POST', url: `/api/confirmations/${msg.id}/execute`, payload: { token: msg.token } });
+  expect(ex.json()).toEqual({ ok: false, reason: 'cancelled' });
+  expect((await app.inject({ method: 'POST', url: '/api/confirmations/C-none/cancel' })).statusCode).toBe(404);
+  const [b2] = cardsOf(await chat(SAMPLE));
+  await app.inject({ method: 'POST', url: `/api/confirmations/${b2.id}/execute`, payload: { token: b2.token } });
+  expect((await app.inject({ method: 'POST', url: `/api/confirmations/${b2.id}/cancel` })).statusCode).toBe(409);
+});
+test('session history shows the live card (newest token and status), not the one stored at creation', async () => {
+  const [book] = cardsOf(await chat(SAMPLE));
+  const ed = (await app.inject({ method: 'POST', url: `/api/confirmations/${book.id}/edit`, payload: {} })).json();
+  const blocks = (await app.inject({ url: '/api/session' })).json().messages.flatMap((m: any) => m.blocks ?? []);
+  const card = blocks.find((b: any) => b.type === 'confirmation' && b.card.id === book.id).card;
+  expect(card.token).toBe(ed.token); expect(card.token).not.toBe(book.token);
+});

@@ -16,6 +16,8 @@ export function chatRoutes(app: FastifyInstance, c: Ctx) {
     const v = c.viewer();
     const s = c.orchestrator.sessions.current(v.user_id, c.clock.now().toISOString());
     const remask = (b: AssistantBlock): AssistantBlock => {
+      // Cards are shown as they are now (token re-issued by an edit, used, cancelled), not as stored.
+      if (b.type === 'confirmation') return { ...b, card: c.gate.get(b.card.id) ?? b.card };
       if (b.type !== 'listings') return b;
       const items = b.items.flatMap((it: ListingView) => {
         const l = c.svc.byId(it.id);
