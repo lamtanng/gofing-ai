@@ -640,3 +640,46 @@ test('another district, one of those chosen or a new one, replaces the choice di
   const r2 = await o.handleTurn({ text: 'thôi lấy Gò Vấp đi' });
   expect(questionOf(r2.blocks)?.id ?? '').not.toMatch(/^conflict/); expect(briefRepo.load('R1').areas?.value).toEqual(['Gò Vấp']);
 });
+
+// ---- distance questions about the list on screen ----
+const ascending = (xs: number[]) => xs.length > 1 && xs.every((x, i) => i === 0 || xs[i - 1] <= x);
+test('which listing is closer to a known place: code states the distances in order, without a new search or the composer', async () => {
+  const before = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'compare', goals: ['distance:landmark'], places_raw: ['quận 1'] }).handleTurn({ text: 'vậy so với quận 1' });
+  const ls = listingsOf(r.blocks);
+  expect(ls.map((l: any) => l.id).sort()).toEqual([...before].sort());
+  expect(ascending(ls.map((l: any) => l.distance.km))).toBe(true);
+  const text = textOf(r.blocks);
+  expect(text).toMatch(/^Quãng đường ước tính tới Chợ Bến Thành, từ gần đến xa: /);
+  expect(ascending(ls.map((l: any) => text.indexOf(`${l.id} ≈ ${String(l.distance.km).replace('.', ',')} km`)))).toBe(true);
+  expect(modelSaw.reqs.some((x) => x.agent === 'composer')).toBe(false);
+  // the order on screen is the order "căn 1" now refers to
+  const pick = await o.handleTurn({ text: 'căn 1' });
+  expect(JSON.stringify(pick.blocks)).toContain(ls[0].id);
+});
+test('a place named while a list is shown gets its distances stated even when the model calls it a search', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'search', goals: ['search'], patch: [{ key: 'landmark', raw: 'quận 1', mode: 'explicit' }] }).handleTurn({ text: 'vậy so với quận 1' });
+  expect(textOf(r.blocks)).toMatch(/Quãng đường ước tính tới Chợ Bến Thành, từ gần đến xa: /);
+});
+test('a distance question about a place without data says only that: no comparison, no composer call', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'compare', goals: ['compare', 'distance:landmark'], places_raw: ['ngã tư thủ đức'] })
+    .handleTurn({ text: '3 căn này thì căn nào xa hơn từ ngã tư thủ đức á' });
+  expect(textOf(r.blocks)).toBe('Chưa có dữ liệu địa điểm "ngã tư thủ đức" nên chưa tính được quãng đường.');
+  expect(r.blocks.some((b) => b.type === 'comparison')).toBe(false);
+  expect(modelSaw.reqs.some((x) => x.agent === 'composer')).toBe(false);
+});
+test('comparing by distance to a known place states the distances and still compares', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'compare', goals: ['compare', 'distance:landmark'], places_raw: ['quận 1'] })
+    .handleTurn({ text: 'so sánh mấy căn này về quãng đường tới quận 1' });
+  expect(textOf(r.blocks)).toMatch(/^Quãng đường ước tính tới Chợ Bến Thành/);
+  const table = (r.blocks.find((b) => b.type === 'comparison') as any).table;
+  expect(table.length).toBeGreaterThan(1); expect(table.every((row: any) => typeof row.km === 'number')).toBe(true);
+});
+test('a distance question with the place already known uses it', async () => {
+  await o.handleTurn({ text: SEARCH + ', gần quận 1' });
+  const r = await withNlu({ intent: 'compare', goals: ['distance:landmark'] }).handleTurn({ text: 'căn nào gần hơn vậy' });
+  expect(textOf(r.blocks)).toMatch(/^Quãng đường ước tính tới Chợ Bến Thành/);
+});
