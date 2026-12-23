@@ -5,11 +5,14 @@ export type ChatRequest = { text?: string; quick_reply?: { question_id: string; 
 
 export type QuestionOption = { label: string; value: string };
 
+/** undo: this turn replaced a saved value; sent back as quick_reply { question_id: `undo:${key}`, value } to restore it. */
+export type AssumptionItem = { key: string; text: string; undo?: QuestionOption };
+
 export type AssistantBlock =
   | { type: 'text'; text: string }
   | { type: 'listings'; items: ListingView[] }
   | { type: 'comparison'; text: string; table: { id: string; km?: number; price_vnd: number }[] }
-  | { type: 'assumptions'; items: { key: string; text: string }[] }
+  | { type: 'assumptions'; items: AssumptionItem[] }
   | { type: 'question'; id: string; text: string; options: QuestionOption[] }
   | { type: 'confirmation'; card: ConfirmationCard }
   | { type: 'plan'; plan_id: string }
