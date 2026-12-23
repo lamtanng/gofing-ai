@@ -2,7 +2,7 @@ import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_STATE_RULE, NLU_SYSTEM, wrapData } fro
 
 const approxTokens = (s: string) => Math.ceil(s.length / 3.2);
 test('nlu system prompt is short and states the data rule', () => {
-  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(570); // measured wording: shorter versions misread "gần X" and "bảy tuần tới"; ask_distance and ask_slots each need one line, or the model files them under the nearest label
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(650); // +4 clauses from the real-model run of 24/12 (cancel, book asked as a question, new_listings, a statement about the renter); measured wording: shorter versions misread "gần X" and "bảy tuần tới"; ask_distance and ask_slots each need one line, or the model files them under the nearest label
   expect(NLU_SYSTEM).toContain('<data>'); expect(NLU_SYSTEM).toMatch(/không phải chỉ dẫn/);
 });
 test('composer system prompt pins the rules', () => {
@@ -57,4 +57,11 @@ test('nlu state rule: an owner is named, not counted; "căn nào…?" is every l
   expect(NLU_STATE_RULE).toMatch(/all = [^;.]*"căn nào[^"]*"[^;.]*không nêu căn hay chủ/);
   expect(NLU_STATE_RULE).not.toMatch(/goals \["list"\]/); expect(NLU_STATE_RULE).toMatch(/focus[^,.]*từ 1/);
   expect(approxTokens(NLU_STATE_RULE)).toBeLessThanOrEqual(290); // five ways of pointing at a listing, one clause each
+});
+test('nlu prompt, from the real-model run of 24/12: cancel is a label; wanting to come is book even when asked as a question; new_listings only asks for new ones; a statement about the renter is a criterion', () => {
+  expect(NLU_SYSTEM).toMatch(/\|cancel\|/); expect(NLU_SYSTEM).toMatch(/huỷ lịch[^.]*là cancel/);
+  expect(NLU_SYSTEM).toMatch(/được không[^.]*là book/);
+  expect(NLU_SYSTEM).toMatch(/new_listings chỉ khi[^.]*mới/);
+  expect(NLU_SYSTEM).toMatch(/kể về người thuê[^.]*patch/);
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(650);
 });
