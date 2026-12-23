@@ -153,6 +153,8 @@ MOCK=1 node --import tsx scripts/nlu-eval/run.ts   # không cần key: đo riên
 
 Kết quả nằm ở `.superpowers/nlu-eval/report.md` và `.superpowers/journeys/` (git không theo dõi).
 
+Khi chạy với model thật, hai bộ đo tự giãn các lần gọi cách nhau 4,5 giây (`GAP_MS`, khoảng 13 lần mỗi phút) và chờ rồi gửi lại khi provider từ chối vì giới hạn gọi (429). Báo cáo ghi số lần phải chờ và số câu model không trả lời được. App thì không chờ: gặp 429, lượt đó dùng bộ luật và báo "đang dùng chế độ rút gọn".
+
 Build bản web: `npm run build -w web` (ra `web/dist`, server phục vụ thư mục này khi có).
 
 ---
