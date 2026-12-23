@@ -73,6 +73,8 @@ type Turn = {
   focus?: string | null; question?: Question | null; /** places the user named that have no data */ noPlace: string[]; /** ids of the known places this message names, in order */ places: string[]; cardCreated: boolean; searched: boolean;
   /** Goals put on hold while the user resolves a conflict; stored with the pending question. */
   resume?: string[];
+  /** a number was said that is not on the list ("căn thứ 9") */
+  offList?: boolean;
   /** the listing the message names by its id */
   named?: string;
   /** saved values this message replaced: named in the reply and offered back */
@@ -443,7 +445,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   /** The action needs one listing and the user did not say which: ask, offering the current list. */
   function askWhich(t: Turn) {
-    t.out.text = t.unresolvedRefs.length ? COPY.select_missing : COPY.which_listing;
+    t.out.text = t.offList ? COPY.select_missing : COPY.which_listing;
     t.question = pickQuestion([{ kind: 'unclear_reference' }], optionSource(t));
   }
 
@@ -869,7 +871,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
       for (const v of norm.vague) if (v.key === 'viewing_date' && !resolveDateTime(v.raw, now)?.date) t.out.notices.push({ level: 'warn', text: fill(COPY.date_unread, { raw: v.raw.replace(/\?/g, '') }) });
       for (const ref of nlu.refs) {
         const known = ref.index !== undefined ? !!session.last_results[ref.index] : !!focusOf(t) || session.last_results.length === 1; // no number said: the listing in focus, else ask
-        if (!known) t.unresolvedRefs.push(ref.raw);
+        if (known) continue;
+        t.unresolvedRefs.push(ref.raw);
+        if (ref.index !== undefined) t.offList = true;
       }
 
       // A conflict with the saved brief: run nothing on stale values; ask once, hold the goals (spec §8.4 replan_if).

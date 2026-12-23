@@ -884,3 +884,8 @@ test('among several missing criteria, the question that rules out most homes com
   importDataset(svc, { listings: same }, 'append', { onReplace() {} }); briefRepo.save('R1', {}); o.newSession();
   expect(questionOf((await o.handleTurn({ text: 'tìm nhà ở Quận 3' })).blocks).id).toBe('missing_required:bedrooms');
 });
+test('an unnumbered listing that is not clear is not reported as missing', async () => {
+  await o.handleTurn({ text: PN_LIST });
+  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn đó' }] }).handleTurn({ text: 'căn đó có máy giặt không' });
+  expect(textOf(r.blocks)).toMatch(/chưa rõ bạn nói căn nào/); expect(textOf(r.blocks)).not.toMatch(/Không tìm thấy/);
+});
