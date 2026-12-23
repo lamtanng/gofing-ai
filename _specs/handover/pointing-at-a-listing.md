@@ -38,7 +38,7 @@ GET /api/log → { task_id, latest_plan_id, calls, readings: { turn, source: 'mo
 
 ## Kiểm tra
 
-- TDD: 13 test mới fail trước ở contract, reconcile, turn; 2 ở prompt; 4 ở bộ đo; 3 ở nhật ký cách đọc.
+- TDD: 14 test mới ở contract, reconcile, turn (13 fail trước, 1 khoá hành vi cũ: vị trí theo số code đọc được); 2 ở prompt; 4 ở bộ đo; 4 ở nhật ký cách đọc; tất cả fail trước khi sửa.
 - `feat/prototype`: 77 file, 1.083 pass; typecheck sạch. Worktree share: 78 file, 1.088 pass.
 - `MOCK=1`: 50 hành trình 18/50, 0 lỗi cổng loại (không đổi); bộ đo 21/45 → 23/45 (dev), 21/53 → 22/53 (new), các câu mới cần model.
 - **Chưa chạy với model thật.** Cần chạy `scripts/nlu-eval` với key: nhãn `ask_listing_info`, `select` có các câu mới.
