@@ -205,7 +205,7 @@ test('a criterion whose words are in the message stays, in any order and whateve
   expect(rec('tim can 2 phong ngu', { patch: [said] }).nlu.patch).toEqual([said]);
   const family = { key: 'bedrooms' as const, raw: '2 vợ chồng 1 bé', mode: 'inferred' as const };
   expect(rec('nhà mình có 2 vợ chồng với 1 bé 3 tuổi', { patch: [family] }).nlu.patch).toEqual([family]);
-  const bare = { key: 'pet' as const, raw: '', value: 'cat', mode: 'explicit' as const };
+  const bare = { key: 'pet' as const, raw: '', value: 'cat' as const, mode: 'explicit' as const };
   expect(rec('có nuôi mèo', { patch: [bare] }).nlu.patch).toEqual([bare]);
 });
 test('a criterion the model reworded is read from the message by code when code can read it', () => {

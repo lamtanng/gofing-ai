@@ -1242,3 +1242,25 @@ test('criteria and "đặt lịch xem căn <mã>" in one message: the criteria a
   expect(cards[0].params.listing_id).toBe('L012'); expect(cards[0].params.slot.startsWith('2026-12-19')).toBe(true);
   expect(briefRepo.load('R1').areas).toMatchObject({ value: ['Bình Thạnh'] });
 });
+test('the menu "làm gì tiếp theo" is open and the message states its own action: the message is carried out, whatever option the model ticked', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  expect(questionOf((await withNlu({ intent: 'unknown' }).handleTurn({ text: 'ờ thì sao cũng được nhỉ' })).blocks)?.id).toMatch(/^vague_intent/);
+  const r = await withNlu({ intent: 'book', goals: ['book:ref'], refs: [{ raw: 'căn 2', by: 'order', index: 1 }], patch: [{ key: 'viewing_date', raw: 'thứ 7', mode: 'explicit' }], answer: 3 } as any)
+    .handleTurn({ text: 'đặt lịch căn 2 vào thứ 7' });
+  expect(textOf(r.blocks)).not.toMatch(/chưa rõ bạn nói căn nào/);
+  const shown = [...cardsOf(r.blocks).map((c: any) => c.params.listing_id), ...listingsOf(r.blocks).map((l: any) => l.id)];
+  expect(shown).toContain(ids[1]); expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/^unclear_reference/);
+});
+test('a bare number that is none of the options is not the option the model ticked', async () => {
+  await o.handleTurn({ text: 'tìm nhà ở Quận 3' });
+  const before = briefRepo.load('R1').bedrooms;
+  const r = await withNlu({ intent: 'unknown', answer: 2 } as any).handleTurn({ text: '12' });
+  expect(briefRepo.load('R1').bedrooms).toEqual(before); // "12" does not say "2 phòng ngủ"
+  expect(textOf(r.blocks)).not.toMatch(/tìm được \d+ căn/);
+});
+test('"căn nào gần nhất?" read as a comparison of every listing shown is carried out as one, not answered "chưa hiểu"', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const r = await withNlu({ intent: 'compare', goals: ['rank:0'], refs: [{ raw: 'căn nào', by: 'all' }] }).handleTurn({ text: 'căn nào gần nhất?' });
+  const said = r.blocks.map((b: any) => b.text ?? '').join('\n');
+  expect(said).not.toMatch(/chưa hiểu/); expect(said).toContain(ids[0]);
+});

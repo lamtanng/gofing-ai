@@ -821,7 +821,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const namedWithCriteria = !sameList && homeChanged && !!t.named && said.some((x) => /^(?:book|draft_message):id:/.test(x)) && !said.some((x) => x.split(':')[0] === 'search');
     const stated = bestOfSearch || namedWithCriteria ? ['search', ...said] : said;
     const plan = missingForSearch ? null : buildPlan({ task_id, goals: stated, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
-    const goals = stated.length ? stated : [GOAL_OF[intent] ?? ''];
+    // "list" only says the whole list is meant; what to do with it is still the intent's own goal.
+    const goals = stated.some((x) => x !== 'list') ? stated : [...stated, GOAL_OF[intent] ?? ''];
     const g = new Set(goals.map((x) => x.split(':')[0]));
     const best = /\btot nhat\b/.test(fold(t.text)) ? results[0] : undefined;
     const answersViewing = viewingOnly && !!session.focus_listing_id && !!(session.pending_question as Question | null)?.key?.startsWith('viewing_');
@@ -915,6 +916,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function chosenOption(t: Turn, nlu: NluOutput, q: Pending | null, items: BriefPatchItem[]): { value: string; rest: BriefPatchItem[] } | undefined {
     const value = q && nlu.answer && !NOT_AN_ANSWER.has(nlu.intent) ? q.options[nlu.answer - 1]?.value : undefined;
     if (!q || value === undefined) return undefined;
+    // The menu of actions, and a message that states its own action or listing ("đặt lịch căn 1 sáng thứ 7"): the message is what to do.
+    if (q.kind === 'vague_intent' && (nlu.goals.length || nlu.refs.length || items.length)) return undefined;
+    // A bare number that is neither the option's place nor in its label does not say that option ("12" is not "2 phòng ngủ").
+    const bare = /^\s*(\d+)\s*$/.exec(t.text)?.[1];
+    if (bare && Number(bare) !== nlu.answer && !new RegExp(`(?<!\\d)${bare}(?!\\d)`).test(q.options[nlu.answer! - 1]?.label ?? '')) return undefined;
     const keys = q.key ? [q.key as BriefKey] : askedKeys(t, q);
     const offered = (k: BriefKey): unknown[] => (q.kind === 'conflict' ? [t.brief[k]?.value, t.brief[k]?.pending_conflict?.value, t.brief[k]?.pending_conflict?.alt]
       : q.kind === 'relax' ? relaxChanges(value).filter((c) => c.key === k).map((c) => c.value) : []);
