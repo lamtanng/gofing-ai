@@ -22,3 +22,5 @@ test('answer: the number of the chosen option; anything else is dropped', () => 
   const parse = (answer: unknown) => NluOutputSchema.parse({ intent: 'unknown', goals: [], patch: [], refs: [], places_raw: [], vague: [], answer }).answer;
   expect(parse(2)).toBe(2); for (const bad of ['mới', 0, 1.5, null, undefined]) expect(parse(bad)).toBeUndefined();
 });
+test('nlu schema knows the question about what was done', () =>
+  expect(NluOutputSchema.safeParse({ intent: 'ask_status', goals: [], patch: [], refs: [], places_raw: [], vague: [] }).success).toBe(true));
