@@ -37,6 +37,8 @@ const EDITS: { key: BriefKey; re: RegExp; ok: (raw: string) => boolean }[] = [
 ];
 // A raw value that carries another request ("… rồi đặt lịch …") is not a single edit.
 const COMPOUND = /[,;]|\b(roi|va|sau do|xong|dat lich|soan|nhan tin|tim)\b/;
+// A value that asks ("22/12 còn giờ nào", "thứ 7 có xem được không") is a question, not an edit: the model reads it.
+const ASKS = /\b(?:con|co)\b.*\b(?:khong|ko|k|nao|chua|gi)\b/;
 
 /**
  * Strict, short patterns handled without the model (0 tokens). Anything else returns null and goes to nlu.
@@ -68,7 +70,7 @@ export function fastPath(text: string, s: { lastResults: string[]; pendingQuesti
     if (!m) continue;
     const [start, end] = m.indices![1]!;
     const raw = orig.slice(start, end).trim();
-    if (raw.split(' ').length > 5 || COMPOUND.test(fold(raw)) || !e.ok(raw)) return null;
+    if (raw.split(' ').length > 5 || COMPOUND.test(fold(raw)) || ASKS.test(fold(raw)) || !e.ok(raw)) return null;
     let key = e.key;
     if (key === 'budget_max_vnd') { const p = parseMoney(raw)!; if (p.min !== undefined && p.max === undefined) key = 'budget_min_vnd'; }
     return { kind: 'patch', items: [{ key, raw }] };

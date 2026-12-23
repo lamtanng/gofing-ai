@@ -54,3 +54,5 @@ test('asking the owner for a lower price is a price offer, a lower budget is not
   expect(detectFinancial('vậy hỏi chủ nhà bớt còn 9 triệu được không')).toBe('price_offer');
   expect(detectFinancial('giảm ngân sách xuống 9 triệu')).toBeNull();
 });
+test.each(['ngày 22/12 còn giờ nào', 'ngày 22/12 còn lịch không', 'ngày thứ 7 có xem được không', 'giờ 15h còn trống k'])('a question about a day or hour is not an edit: %s', (t) =>
+  expect(fastPath(t, S)).toBeNull());
