@@ -3,7 +3,7 @@ import { BriefKeySchema } from './brief';
 
 export const INTENTS = [
   'search', 'refine', 'compare', 'select', 'book', 'draft_message', 'new_listings',
-  'ask_listing_info', 'edit_brief', 'smalltalk', 'unknown',
+  'ask_listing_info', 'ask_status', 'edit_brief', 'smalltalk', 'unknown',
 ] as const;
 
 /**
