@@ -116,3 +116,20 @@ test('words around an amount that the model left out ("khoảng", "trên") are r
   expect(b('căn 2 phòng khoảng 10 củ', '10 củ')).toBe('khoảng 10 củ'); expect(b('giá 8 đến 10 triệu', '10 triệu')).toBe('8 đến 10 triệu');
   expect(b('lương 40 triệu nên thuê tầm 12 triệu', '12 triệu')).toBe('12 triệu'); // another amount in the message is not this one
 });
+
+// ---- found by replaying Gemini's own readings (nlu-eval and journeys of 23/12/2026) ----
+test('two listings named in one message are both kept: the model\'s second reference is not lost to the code\'s first', () => {
+  const r = rec('căn 1 với căn 3 căn nào ngon hơn', { intent: 'compare', goals: ['compare'], refs: [{ raw: 'căn 1', index: 0 }, { raw: 'căn 3', index: 2 }] });
+  expect(r.nlu.refs.map((x) => x.index)).toEqual([0, 2]);
+  // the number in the model's words is read by code, whatever index the model gave
+  expect(rec('so sánh căn 2 và căn 3', { intent: 'compare', goals: ['compare'], refs: [{ raw: 'căn 2', index: 2 }, { raw: 'căn 3', index: 3 }] }).nlu.refs.map((x) => x.index)).toEqual([1, 2]);
+  // one listing said twice is one reference
+  expect(rec('căn 1, ừ căn 1 đó', { refs: [{ raw: 'căn 1', index: 0 }, { raw: 'căn 1', index: 0 }] }).nlu.refs).toHaveLength(1);
+});
+test('a place the model words differently is kept when every word of it is in the message; an invented one is not', () => {
+  const text = 'con mình học Bách Khoa, tính giúp căn nào gần trường';
+  const r = rec(text, { intent: 'refine', goals: ['search', 'distance:trường Bách Khoa'], patch: [{ key: 'landmark', raw: 'trường Bách Khoa', mode: 'explicit' }], places_raw: ['trường Bách Khoa'] });
+  expect(r.nlu.places_raw).toEqual(['trường Bách Khoa']); expect(item(r, 'landmark')?.raw).toBe('trường Bách Khoa');
+  expect(rec(text, { places_raw: ['Đại học Bách Khoa Hà Nội'] }).nlu.places_raw).toEqual([]);
+  expect(rec('căn nào gần trường', { places_raw: ['trường Bách Khoa'] }).nlu.places_raw).toEqual([]);
+});

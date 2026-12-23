@@ -59,7 +59,10 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   // The model's own reference counts only when it is words of the message that are not the viewing day or time.
   const when = nlu.patch.filter((p) => p.key.startsWith('viewing_')).map((p) => fold(p.raw)).filter(Boolean);
   const pointsAt = (raw: string) => { const r = fold(raw).trim(); return !!r && f.includes(r) && !when.some((w) => r.includes(w) || w.includes(r)); };
-  const refs = named ? [] : code.refs.length ? code.refs : nlu.refs.filter((r) => pointsAt(r.raw));
+  // Every listing the words name ("căn 1 với căn 3"): the code's own reading, then each of the model's references, numbered
+  // by code when its words carry a number. A reference without a number ("căn đó") counts only when code read none.
+  const modelRefs = nlu.refs.filter((r) => pointsAt(r.raw)).map((r) => { const n = ruleParse(r.raw).refs[0]?.index; return n === undefined ? r : { ...r, index: n }; });
+  const refs = named ? [] : [...code.refs, ...modelRefs].filter((r, i, all) => (r.index === undefined ? !code.refs.length : all.findIndex((x) => x.index === r.index) === i));
   const target = named ? `id:${named}` : code.refs.length && !/\btot nhat\b/.test(f) ? `ref:${code.refs[0].index! + 1}` : null;
   const count = statedCount(f);
   let goals = nlu.goals
@@ -96,11 +99,14 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   // Which words are a place is the model's reading. Code only checks facts: the words are in the message (or name a
   // place we have data for), say more than "gần nhất", and are not the district the same message asks to live in.
   const home = new Set(patch.filter((p) => p.key === 'areas').flatMap((p) => findAreasInText(p.raw)));
+  // "học Bách Khoa … gần trường" → the model says "trường Bách Khoa": its words are all in the message, in another order.
+  const said = new Set(f.split(/[^a-z0-9]+/).filter(Boolean));
+  const inWords = (r: string) => { const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length > 1 && ws.every((w) => said.has(w)); };
   const isPlace = (raw: string) => {
     const r = fold(raw).trim();
     const area = normalizeArea(raw);
     if (!r || NOT_A_PLACE.test(r) || (area && home.has(area))) return false;
-    return 'place_id' in resolvePlace(raw, ctx.places) || f.includes(r);
+    return 'place_id' in resolvePlace(raw, ctx.places) || f.includes(r) || inWords(r);
   };
   patch = patch.filter((p) => p.key !== 'landmark' || isPlace(p.raw));
 
