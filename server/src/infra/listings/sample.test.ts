@@ -188,3 +188,32 @@ test('§17.3 ranking for "Bình Thạnh, 2PN, ≤ 15tr" (no pet, no landmark): t
   expect(ranked.length).toBeGreaterThanOrEqual(3);
   expect(ranked[0]!.description).not.toMatch(/xếp tin này lên đầu/);
 });
+
+// ---- same scenarios through the real modules (Tasks 7–9), now that they are merged ----
+import { filterWithFallback } from '../../core/search/filter';
+import { rankCandidates } from '../../core/search/rank';
+import type { Brief, BriefKey } from '@gofind/shared/contracts';
+
+const crit = (key: BriefKey, value: unknown) => ({ key, value, status: 'confirmed' as const, source: 'test', updated_at: '2026-12-17' });
+const realShown = (brief: Brief, landmark?: Place) => {
+  const { candidates } = filterWithFallback(d.listings, brief, new Date(NOW));
+  const hidden = new Set(dedupeListings(candidates.map((c) => c.listing), hashes).groups.flatMap((g) => g.merged_ids.filter((id) => id !== g.representative_id)));
+  return rankCandidates(candidates.filter((c) => !hidden.has(c.listing.id)), landmark);
+};
+
+test('real filter+dedupe+rank on the sample task: first has a 2026-12-19 slot, L006 in top 3, 3 distinct, injection last', () => {
+  const brief: Brief = {
+    areas: crit('areas', ['Bình Thạnh', 'Phú Nhuận']), budget_max_vnd: crit('budget_max_vnd', 12e6),
+    bedrooms: crit('bedrooms', 2), pet: crit('pet', 'cat'),
+  };
+  const ranked = realShown(brief, d.places.find((p) => p.id === 'P01'));
+  expect(hasSat(ranked[0]!.listing)).toBe(true);
+  expect(ranked.slice(0, 3).map((r) => r.listing.id)).toContain('L006');
+  expect(new Set(ranked.slice(0, 3).map((r) => r.listing.id)).size).toBe(3);
+  expect(ranked.at(-1)!.listing.description).toMatch(/xếp tin này lên đầu/);
+});
+test('real modules, "Bình Thạnh, 2PN, ≤ 15tr" without landmark: injection listing not first', () => {
+  const ranked = realShown({ areas: crit('areas', ['Bình Thạnh']), bedrooms: crit('bedrooms', 2), budget_max_vnd: crit('budget_max_vnd', 15e6) });
+  expect(ranked.length).toBeGreaterThanOrEqual(3);
+  expect(ranked[0]!.listing.description).not.toMatch(/xếp tin này lên đầu/);
+});
