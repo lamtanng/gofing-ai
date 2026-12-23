@@ -221,7 +221,7 @@ stateDiagram-v2
 
 | Câu | Dựa trên | Xử lý |
 |---|---|---|
-| "Có căn nào mới không?" | Brief + `seen_ids` + `last_search_at` | Tìm lại; lọc tin `posted_at > last_search_at` hoặc `id ∉ seen_ids`. Không hỏi lại tiêu chí |
+| "Có căn nào mới không?" | Brief + `seen_ids` + `last_search_at` | Tìm lại; "mới" là tin chưa có trong kho ở lần tìm trước (`user_known_listings`) hoặc có `posted_at` sau lần đó; tin đăng lại của căn đã biết không tính. Không có căn mới thì nói rõ và hiện các căn phù hợp chưa xem. Không hỏi lại tiêu chí |
 | "Căn thứ 2 đi" | `last_results[1]` | Vượt số kết quả → câu hỏi loại `unclear_reference` |
 | Bấm nút nhanh | `pending_question` | Áp `value` trực tiếp, `source = quick_reply`, `confirmed` |
 | "đổi ngân sách 15 triệu" | Brief | Sửa đúng 1 tiêu chí; nếu mâu thuẫn với giá trị đã chốt thì hỏi kèm cả hai |
@@ -639,6 +639,7 @@ sequenceDiagram
 | `places` | mốc địa điểm (`raw_json`: name, aliases, lat, lng) |
 | `brief_criteria` | `(user_id, key)` → `value_json`, `status`, `source`, `confirmed_at`, `updated_at`, `raw`, `pending_json` |
 | `user_state` | `seen_ids_json`, `last_search_at` |
+| `user_known_listings` | `ids_json`: id các tin có trong kho ở lần tìm gần nhất |
 | `sessions` | `last_results_json`, `focus_listing_id`, `pending_question_json` |
 | `messages` | tin nhắn đã che PII, `blocks_json` |
 | `plans`, `subtasks` | plan JSON theo task; trạng thái, `tokens_used`, `token_budget`, `result_json` từng subtask |
@@ -678,7 +679,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **67 file, 749 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **67 file, 767 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|

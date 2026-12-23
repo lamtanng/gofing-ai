@@ -137,7 +137,7 @@ Mỗi tiêu chí:
 
 | Câu | Dựa trên | Cách xử lý (fast-path, 0 token) |
 |---|---|---|
-| "Có căn nào mới không?" | Brief + `seen_ids` + `last_search_at` | Chạy lại search, lọc `posted_at > last_search_at` hoặc `id ∉ seen_ids` |
+| "Có căn nào mới không?" | Brief + `seen_ids` + `last_search_at` | Chạy lại search. "Mới" = chưa có trong kho ở lần tìm trước, hoặc `posted_at > last_search_at`. Không có thì nói rõ, rồi hiện các căn `∉ seen_ids` là "chưa xem" (sửa 23/12/2026, user duyệt) |
 | "Căn thứ 2 đi" | `sessions.last_results[1]` | Vượt quá số kết quả hoặc chưa có kết quả → câu hỏi loại *tham chiếu không rõ* |
 | "Căn đó" / "căn rẻ nhất" | `last_results` + `focus_listing_id` | Rẻ nhất / gần nhất tính bằng code |
 | Bấm nút nhanh | `pending_question` | Áp giá trị trực tiếp, `source=quick_reply`, `confirmed` |

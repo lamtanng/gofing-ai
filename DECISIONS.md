@@ -81,7 +81,7 @@ Ghi lại các lựa chọn chính, phương án đã cân nhắc, lý do, và c
 - **Danh tính user:** không đăng nhập. Mỗi vai có một user demo cố định; Brief gắn với user đó. "Phiên mới" chỉ xoá ngữ cảnh hội thoại, Brief giữ nguyên.
 - **Vai guest** được đặt lịch và gửi tin, vẫn qua thẻ xác nhận như renter. Đề chỉ yêu cầu phân quyền theo vai cho việc che SĐT.
 - **Owner vẫn chat như renter**, chỉ khác ở quyền xem số của tin mình.
-- **"Căn mới":** `posted_at > last_search_at` hoặc không thuộc `seen_ids`.
+- **"Căn mới":** tin chưa có trong kho ở lần tìm trước, hoặc `posted_at > last_search_at`. Căn cũ chưa hiện ra chỉ gọi là "chưa xem".
 - **Quãng đường:** haversine × 1.3, ghi "≈ X km (ước tính)", kèm thời gian xe máy ở 20 km/h. Mốc không có trong `places` → báo chưa có dữ liệu, không đoán.
 - **Ngân sách "tối đa"** là trần cứng. Tin vượt ≤ 5% chỉ được gợi ý khi không còn kết quả nào, có nhãn.
 - **Clock:** giờ hiện tại là giờ giám khảo đặt cộng thời gian thực đã trôi; mọi ngày giờ theo `+07:00`. Module lõi không gọi `Date.now()`, nhận `now` qua tham số. TTL token xác nhận tính theo giờ thực.
@@ -149,6 +149,7 @@ Tóm tắt các mục "Lệch so với plan" trong `_specs/handover/task-*.md`. 
 | Test tay (trả lời) | Model được đọc câu hỏi đang chờ và các nút, không đọc cả lịch sử chat (user duyệt 23/12/2026). Đủ để hiểu "cái mới đi", chỉ tốn thêm token ở lượt có câu hỏi, và không đưa nội dung tin đăng từ câu trả lời cũ vào prompt |
 | Test tay (0 kết quả) | Luôn gợi ý thay đổi khác, nhưng chỉ gợi ý những gì chắc chắn có kết quả (user duyệt 23/12/2026). Không có thì chỉ báo chưa có căn khớp |
 | Test tay (chưa có tiêu chí) | "Mình muốn thuê nhà": nêu số căn đang có rồi hỏi khu vực, không liệt kê vài căn bất kỳ (user duyệt 23/12/2026). Nhãn "Trong ngân sách" chỉ có khi user đã nêu ngân sách |
+| Kịch bản (đổi giờ xem) | Đổi ngày hoặc giờ khi đang có thẻ đặt lịch: huỷ thẻ cũ, làm thẻ mới cho đúng căn đó, giữ tin nhắn đã sửa (user duyệt 23/12/2026). Còn đang hỏi giữ ngày cũ hay mới thì chưa huỷ |
 | Review cuối (minor) | Nút "Bỏ qua" gọi `POST /api/confirmations/:id/cancel` (huỷ cả tin nhắn liên kết, có audit); lịch sử phiên hiện thẻ ở trạng thái hiện tại (token mới sau khi sửa); fixture chuyển ra `server/test/`, thêm `no-hardcode.test.ts` chặn id dữ liệu trong code production; chế độ JSON tự lùi cả khi provider trả 400 không nêu lý do (chỉ khi chưa dò được) |
 | Review cuối | Câu mới mâu thuẫn Brief đã chốt: không chạy gì trên giá trị cũ, hỏi 1 câu gộp mọi thay đổi, giữ goals rồi chạy tiếp khi user chọn; nhận diện SĐT rộng hơn (tối đa 3 ký tự ngăn cách, tiền tố `84` trần, số bàn `02x`), che cả `contact.name` và `area`, xoá hẳn SĐT (kể cả đã che) khỏi dữ liệu gửi model; tin nhắn không kèm lịch hẹn không có `{{slot}}`; "căn N" là tham chiếu; soạn tin / so sánh một bước chạy đúng việc; đặt cọc và trả giá bắt bằng code trước nlu, luôn chặn, có ghi audit |
 
