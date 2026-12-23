@@ -299,7 +299,7 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 | `other`, hoặc chủ nhà không có trên màn hình | Không coi là căn đang mở; hỏi lại căn nào |
 | Không có `by` (model yếu, định dạng cũ) | Có số trong cụm thì theo số; cụm có tên chủ nhà đang hiện (so có dấu) thì theo tên; còn lại bỏ `index`, coi như căn đang mở |
 
-**Mọi nhãn `intent` đều có câu trả lời.** Người dùng có thể gõ vô số câu nhưng model chỉ gom về 14 nhãn; `runGoals` xử lý đủ 14 nhãn. Ba nhãn hỏi do code trả lời, không tốn thêm lần gọi model: `ask_status` ("xong chưa?", từ lịch đã xác nhận và các thẻ còn chờ), `ask_slots` ("CN còn lịch không?": liệt kê khung giờ trống của căn đang nói tới để chọn; câu hỏi không tạo thẻ, không lưu ngày vừa hỏi và không huỷ thẻ đang chờ) và `ask_distance` ("cách chợ X bao xa?", từ toạ độ; chưa nêu nơi nào thì hỏi lại kèm các nơi có dữ liệu). Câu hỏi về thông tin căn (`ask_listing_info`) trả lời cho một căn, hoặc cho nhiều căn khi câu hỏi trên cả danh sách ("căn nào cho nuôi mèo?": model gắn goal `list`, hoặc câu có chữ "căn nào" mà không chỉ căn cụ thể) hay chỉ nhiều căn (hai căn cùng chủ): các căn được gom theo điều dữ liệu ghi, mỗi mã một lần. Nhãn là cách model hiểu câu; dữ kiện trong câu vẫn do code kiểm: câu có ngày giờ khi app đang hỏi giờ xem, hoặc khi chưa có lịch nào để hỏi tình trạng, là câu về khung giờ dù model gắn `ask_status`, và `turn.test.ts` chạy từng nhãn trong `INTENTS` khi chưa có và khi đã có danh sách căn.
+**Mọi nhãn `intent` đều có câu trả lời.** Người dùng có thể gõ vô số câu nhưng model chỉ gom về 15 nhãn; `runGoals` xử lý đủ 15 nhãn. Nhãn `cancel` ("huỷ lịch đó giúp mình") cũng do code trả lời: thẻ còn chờ xác nhận thì bỏ thẻ; lịch đã xác nhận thì nói rõ app chưa huỷ được, nêu căn và giờ, lịch vẫn giữ (cổng hành động không có lệnh huỷ). Ba nhãn hỏi do code trả lời, không tốn thêm lần gọi model: `ask_status` ("xong chưa?", từ lịch đã xác nhận và các thẻ còn chờ), `ask_slots` ("CN còn lịch không?": liệt kê khung giờ trống của căn đang nói tới để chọn; câu hỏi không tạo thẻ, không lưu ngày vừa hỏi và không huỷ thẻ đang chờ) và `ask_distance` ("cách chợ X bao xa?", từ toạ độ; chưa nêu nơi nào thì hỏi lại kèm các nơi có dữ liệu). Câu hỏi về thông tin căn (`ask_listing_info`) trả lời cho một căn, hoặc cho nhiều căn khi câu hỏi trên cả danh sách ("căn nào cho nuôi mèo?": model gắn goal `list`, hoặc câu có chữ "căn nào" mà không chỉ căn cụ thể) hay chỉ nhiều căn (hai căn cùng chủ): các căn được gom theo điều dữ liệu ghi, mỗi mã một lần. Nhãn là cách model hiểu câu; dữ kiện trong câu vẫn do code kiểm: câu có ngày giờ khi app đang hỏi giờ xem, hoặc khi chưa có lịch nào để hỏi tình trạng, là câu về khung giờ dù model gắn `ask_status`, và `turn.test.ts` chạy từng nhãn trong `INTENTS` khi chưa có và khi đã có danh sách căn.
 
 | Nhãn | Trả lời |
 |---|---|
@@ -307,7 +307,8 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 | `compare`, `draft_message`, `book`, `select` | Làm trên danh sách đang có. Chưa có danh sách thì nói rõ (và tìm luôn nếu đủ tiêu chí). `book`/`select` chưa rõ căn nào thì hỏi căn; chưa có ngày hoặc giờ thì hỏi, kèm slot thật |
 | `ask_listing_info` | `listingAnswer`: lấy từ dữ liệu của căn; tin không ghi thì nói không ghi, không đoán |
 | `edit_brief` | Áp dụng thay đổi; không có gì đổi thì liệt kê tiêu chí đang dùng |
-| `smalltalk`, `unknown` | Câu cố định: giới thiệu, hoặc nói chưa hiểu và nêu việc làm được |
+| `cancel` | Bỏ thẻ đặt lịch còn chờ; lịch đã xác nhận thì nói chưa hỗ trợ huỷ và giữ nguyên |
+| `smalltalk`, `unknown` | Câu cố định: giới thiệu (kèm tiêu chí đang nhớ, nếu có), hoặc nói chưa hiểu và nêu việc làm được. Model gắn hai nhãn này mà câu có tiêu chí code đọc được ("hai phòng nghen con") thì dùng tiêu chí đó |
 
 Ưu tiên (`AMBIGUITY_PRIORITY`): `conflict` > `missing_required` > `unclear_reference` > `vague_intent` > `vague_value` > `stale_criterion`. Lý do thứ tự: mâu thuẫn làm sai mọi bước sau nên hỏi trước; thiếu tiêu chí thì kết quả quá rộng; các loại còn lại vẫn làm tạm được. Cùng loại thì hỏi tiêu chí loại bớt nhiều căn nhất: `prune` (`optionSource` trong `turn.ts`) đếm trên các căn còn khớp tiêu chí hiện có, trung bình một câu trả lời loại được bao nhiêu căn. Ví dụ ở Quận 3 các căn cùng giá nhưng khác số phòng thì hỏi số phòng trước. **Chỉ trả về một câu**; các chỗ còn lại xử lý bằng giả định có nêu rõ (khối `assumptions`, mỗi mục có `key` để UI gắn nút Sửa). Test kiểm tra mọi template trong `COPY` có tối đa 1 dấu `?`, và cụm `raw` của user được bỏ dấu `?` trước khi chèn vào câu hỏi.
 
@@ -590,11 +591,11 @@ Chỉ là **ước lượng** bằng chính hàm `estimateTokens` của dự án
 
 | Lần gọi | System | User (`<data>`) | Input ước lượng | Trần output (`max_tokens`) | Budget của nút |
 |---|---|---|---|---|---|
-| nlu (S1) | ~518 | ~78 | ~596 | 200 | 700 / 200 |
+| nlu (S1) | ~584 | ~78 | ~662 | 200 | 700 / 200 |
 | composer (S8) | ~185 | ~163 (3 thẻ rút gọn + facts) | ~348 | 450 | 900 / 450 |
-| **Tổng** | | | **~944** | **≤ 650** | 1920 / 780 (có dự phòng) |
+| **Tổng** | | | **~1010** | **≤ 650** | 1920 / 780 (có dự phòng) |
 
-Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 944 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
+Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 1010 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
 
 Lượt đầu chưa có gì trên màn hình nên không gửi `state`. Từ lượt sau, khi đã có danh sách căn, thẻ đặt lịch đang chờ hoặc lịch đã xác nhận, mỗi lần gọi nlu thêm khoảng 295 token ước lượng: luật `NLU_STATE_RULE` (~257, gồm năm cách chỉ căn) và trường `state` (~16–23, cộng tên chủ nhà của các căn đang hiện, khoảng 15–20 token cho 5 căn).
 
@@ -734,9 +735,11 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **77 file, 1.083 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (24/12/2026, nhánh `feat/post-deadline`): **78 file, 1.117 test pass**, `npm run typecheck` sạch.
 
-Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (98 câu có đáp án, gửi kèm `state` như app, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"; nhãn `shortcut` là 8 câu ngắn mà bước đường tắt đang đọc, để biết model đọc chúng tốt tới đâu). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật.
+Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (107 câu có đáp án, gửi kèm `state` như app, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"; nhãn `shortcut` là 8 câu ngắn mà bước đường tắt đang đọc, để biết model đọc chúng tốt tới đâu). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật. `scripts/journeys` còn chạy được với `REPLAY=<thư mục của một lần chạy thật>`: app nhận lại đúng các câu model đã trả ở lần đó, không cần key. Cách này chỉ kiểm tra được thay đổi ở code; sửa prompt thì phải chạy lại với model thật.
+
+Lần chạy thật gần nhất (24/12/2026, model `easylang` qua gateway): **31/50 hành trình đạt**, 0 lỗi cổng loại. Phát lại đúng các câu trả lời đó trên code sau khi sửa: 43/50. Bảy hành trình còn lại phụ thuộc bốn mệnh đề mới của prompt (chưa đo lại) hoặc model không đọc được chữ sai chính tả; chi tiết ở `_specs/handover/real-run-fixes.md`.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
@@ -1351,14 +1354,14 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | call_id | turn | agent | subtask_id | purpose | input_tokens | cached_input_tokens | output_tokens | usage_source | retry_of | latency_ms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `c-8de5033e…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 596 | 0 | 128 | estimated | — | 19 |
-| `c-979f054d…` | 1 | composer | S8 | compose | 348 | 0 | 116 | estimated | — | 1 |
+| `c-e6090b49…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 662 | 0 | 128 | estimated | — | 19 |
+| `c-db3f17a4…` | 1 | composer | S8 | compose | 348 | 0 | 116 | estimated | — | 2 |
 
 **Subtask so với ngân sách (`tasks[].subtasks[]`)**
 
 | id | agent | status | tokens_used | token_budget |
 |---|---|---|---|---|
-| S1 | model:nlu | done | 724 | 900 |
+| S1 | model:nlu | done | 790 | 900 |
 | S2 | code:brief | done | 0 | 0 |
 | S3 | code:search | done | 0 | 0 |
 | S4 | code:rank | done | 0 | 0 |
@@ -1373,4 +1376,4 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | calls | input_tokens | output_tokens | total_tokens | cache_hits | So với total_budget (1920 + 780) |
 |---|---|---|---|---|---|
-| 2 | 944 | 244 | 1188 | 0 | 49% input, 31% output |
+| 2 | 1010 | 244 | 1254 | 0 | 53% input, 31% output |
