@@ -24,3 +24,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 14 | Hiểu câu (rule/nlu) + composer | ✅ Xong | `npx vitest run server/src/core/nlu server/src/app/agents` → 78/78 | [task-14](task-14-nlu-composer.md) |
 | 16 | Tools registry + DAG executor | ✅ Xong | `npx vitest run server/src/app/executor server/src/app/tools` → 17/17 | [task-16](task-16-tools-executor.md) |
 | 17 | Orchestrator một lượt | ✅ Xong | `npx vitest run server/src/app/orchestrator` → 16/16 | [task-17](task-17-orchestrator.md) |
+| 18 | HTTP API, export, công cụ giám khảo | ✅ Xong | `npx vitest run server/src/http` → 16/16 | [task-18](task-18-http-api.md) |
