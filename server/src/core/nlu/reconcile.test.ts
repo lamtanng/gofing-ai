@@ -96,3 +96,14 @@ test('a district the same message gives as the area to live in is not a landmark
   expect(r.nlu.places_raw).toEqual([]);
   expect(rec('3 căn kia thì căn nào gần thủ đức hơn', { places_raw: ['thủ đức'] }).nlu.places_raw).toEqual(['thủ đức']);
 });
+test('a listing named by its owner is looked up in the list on screen, whatever index the model guessed', () => {
+  const owners = [{ id: 'A1', name: 'Chị Lan' }, { id: 'B2', name: 'Anh Tuấn (môi giới)' }, { id: 'C3', name: 'Chị Ngọc' }];
+  const by = (text: string, list = owners) => rec(text, { intent: 'book', goals: ['book:ref'], refs: [{ raw: 'căn của chị', index: 0 }] }, { owners: list } as any);
+  expect(by('đặt lịch căn của chị Ngọc đi').named).toBe('C3'); expect(by('dat lich can cua anh tuan').named).toBe('B2');
+  expect(by('căn của chị Ngọc', [...owners, { id: 'D4', name: 'Chị Ngọc' }]).named).toBeUndefined(); // two owners share the name: not decided here
+});
+test('a reference the model gives must be words of the message that are not the viewing day or time', () => {
+  const when = [{ key: 'viewing_date' as const, raw: 'T7 tuần này', mode: 'explicit' as const }, { key: 'viewing_time' as const, raw: '18h', mode: 'explicit' as const }];
+  for (const raw of ['T7 tuần này 18h', 'tôi', '18h']) expect(rec('vào T7 tuần này 18h đc k', { intent: 'book', goals: ['book:ref'], refs: [{ raw, index: 0 }], patch: when }).nlu.refs).toEqual([]);
+  expect(rec('lấy căn ở giữa nha', { intent: 'select', refs: [{ raw: 'căn ở giữa', index: 1 }] }).nlu.refs).toEqual([{ raw: 'căn ở giữa', index: 1 }]);
+});

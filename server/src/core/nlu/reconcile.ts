@@ -14,6 +14,8 @@ export type ReconcileContext = {
   places: Place[];
   /** a booking card or a viewing question is open, so a bare day ("chủ nhật đi") is about the viewing */
   booking: boolean;
+  /** owners of the listings on screen: "căn của chị Ngọc" is a fact to look up (the model is never given these names) */
+  owners?: { id: string; name: string }[];
 };
 
 const EPOCH = new Date(0);
@@ -27,6 +29,12 @@ const SAID_OUTRIGHT = new Set(['budget_max_vnd', 'budget_min_vnd', 'areas', 'bed
 /** "gần nhất", "xa hơn", "bao xa": how the question is asked, not where. */
 const NOT_A_PLACE = /^(?:(?:gan|xa|nhat|hon|bao|nhieu|lau|khoang|cach|quang|duong)\s*)+$/;
 const firmDate = (raw: string) => { const d = resolveDateTime(raw, EPOCH); return !!d?.date && !d.vague; };
+
+/** The one listing on screen whose owner the message names; none when several owners share the name. */
+function ownerNamed(f: string, owners: { id: string; name: string }[]): string | undefined {
+  const hits = owners.filter((o) => { const n = fold(o.name.replace(/\(.*?\)/g, '')).trim(); return n.includes(' ') && ` ${f.replace(/[^a-z0-9]+/g, ' ')} `.includes(` ${n} `); });
+  return hits.length === 1 ? hits[0].id : undefined;
+}
 
 /** "chọn 3 căn", "top 3": how many listings the message itself asks for. */
 function statedCount(f: string): number | null {
@@ -46,8 +54,12 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   // Which listing: an id wins, then a number read from the words, then the model's own reference.
   // Only ids with both a letter and a digit are read: a bare number or word is too easily something else.
   const ids = new Map(ctx.listingIds.filter((id) => /\p{L}/u.test(id) && /\d/.test(id)).map((id) => [id.toLowerCase(), id]));
-  const named = (text.match(/[\p{L}\p{N}_-]+/gu) ?? []).map((w) => ids.get(w.toLowerCase())).find((id) => id !== undefined);
-  const refs = named ? [] : code.refs.length ? code.refs : nlu.refs;
+  const named = (text.match(/[\p{L}\p{N}_-]+/gu) ?? []).map((w) => ids.get(w.toLowerCase())).find((id) => id !== undefined)
+    ?? (code.refs.length ? undefined : ownerNamed(f, ctx.owners ?? []));
+  // The model's own reference counts only when it is words of the message that are not the viewing day or time.
+  const when = nlu.patch.filter((p) => p.key.startsWith('viewing_')).map((p) => fold(p.raw)).filter(Boolean);
+  const pointsAt = (raw: string) => { const r = fold(raw).trim(); return !!r && f.includes(r) && !when.some((w) => r.includes(w) || w.includes(r)); };
+  const refs = named ? [] : code.refs.length ? code.refs : nlu.refs.filter((r) => pointsAt(r.raw));
   const target = named ? `id:${named}` : code.refs.length && !/\btot nhat\b/.test(f) ? `ref:${code.refs[0].index! + 1}` : null;
   const count = statedCount(f);
   let goals = nlu.goals
