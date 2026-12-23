@@ -182,9 +182,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     });
   }
 
-  /** Results over budget are never called matching. */
-  const foundText = (s: SearchResult, partial = false) =>
-    fill(s.relaxed.includes('budget_tolerance') ? COPY.result_over : partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length });
+  /** Results over budget are never called matching. `shown`: how many cards follow; said when it is fewer than the count. */
+  const foundText = (s: SearchResult, partial = false, shown = s.ranked.length) =>
+    [fill(s.relaxed.includes('budget_tolerance') ? COPY.result_over : partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length }),
+      ...(shown > 0 && shown < s.ranked.length ? [fill(COPY.result_top, { k: shown })] : [])].join(' ');
 
   /** Name each replaced value next to the new one, and attach a button that brings the old one back. */
   function tellReplaced(t: Turn) {
@@ -417,7 +418,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     if (s.ranked.length && !HOME_KEYS.some((k) => valueOf(t.brief, k) != null)) { t.out.text = fill(COPY.stock_only, { n: s.ranked.length }); return; }
     const vs = showResults(t, s, n);
     if (!vs.length) { noResults(t); return; }
-    t.out.text = [foundText(s, partial), t.sayDistance ? distanceText(t, vs) : ''].filter(Boolean).join(' ');
+    t.out.text = [foundText(s, partial, vs.length), t.sayDistance ? distanceText(t, vs) : ''].filter(Boolean).join(' ');
     t.out.notices = t.out.notices.filter((x) => x.text !== COPY.result_relaxed_budget); // the reply itself says it
   }
 
@@ -736,7 +737,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     else if (trigger === 'not_bookable' && has('draft_message') && upcoming(t).some((b) => b.listing_id === st.best!.id) && stillForRent(t, [st.best!.id]).length
       && !commits.messages(t.viewer.user_id).some((m) => m.listing_id === st.best!.id)) { const booked = t.out.text; draftFlow(t, st.best!.id); t.out.text = `${booked} ${t.out.text}`; }
     else if (!st.s && st.best && !t.question && (trigger === 'missing_date' || trigger === 'time_unavailable')) askViewing(t, st.best.id, trigger === 'missing_date' ? 'viewing_date' : 'viewing_time');
-    else if (!t.out.text) t.out.text = t.out.listings?.length && st.s ? foundText(st.s) : st.best ? fill(COPY.select_done, { id: st.best.id }) : COPY.result_none;
+    else if (!t.out.text) t.out.text = t.out.listings?.length && st.s ? foundText(st.s, false, t.out.listings.length) : st.best ? fill(COPY.select_done, { id: st.best.id }) : COPY.result_none;
   }
 
   // ---------- quick replies ----------

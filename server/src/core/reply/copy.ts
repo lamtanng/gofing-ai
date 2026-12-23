@@ -52,6 +52,8 @@ export const COPY = {
   result_relaxed_pet: 'Kết quả còn ít nên mình thêm các căn chưa rõ chính sách thú cưng.',
   result_relaxed_budget: 'Không có căn nào đúng ngân sách, đây là các căn vượt tối đa 5%.',
   result_partial: 'Mình tìm tạm được {n} căn theo các tiêu chí đang có.',
+  /** added when fewer listings are shown than match */
+  result_top: 'Đây là {k} căn xếp hạng cao nhất.',
   select_done: 'Bạn chọn căn {id}.',
   done_booked: 'Đã đặt lịch xem {id} lúc {slot}.',
   done_message: 'Đã gửi tin nhắn cho chủ nhà căn {id}.',

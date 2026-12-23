@@ -1346,3 +1346,10 @@ test('"căn này cách q1 bn km" with a listing in view: the model says it point
   const all = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], places_raw: ['Q1'] }).handleTurn({ text: 'mấy căn này cách q1 bao xa' });
   for (const id of ids) expect(textOf(all.blocks)).toContain(id);
 });
+test('more listings match than are shown: the reply says how many it shows; when all are shown it says nothing more', async () => {
+  const many = await o.handleTurn({ text: 'tìm căn 2 phòng ngủ dưới 20 triệu ở Bình Thạnh, Thủ Đức' });
+  const n = Number(/tìm được (\d+) căn/.exec(textOf(many.blocks))?.[1]); expect(n).toBeGreaterThan(5); expect(listingsOf(many.blocks)).toHaveLength(5);
+  expect(textOf(many.blocks)).toContain(`Mình tìm được ${n} căn phù hợp với tiêu chí hiện tại. Đây là 5 căn xếp hạng cao nhất.`);
+  const few = await o.handleTurn({ text: 'tìm căn Gò Vấp 2 phòng ngủ dưới 9 triệu nuôi mèo' });
+  expect(listingsOf(few.blocks).length).toBeLessThan(5); expect(textOf(few.blocks)).not.toMatch(/xếp hạng cao nhất/);
+});
