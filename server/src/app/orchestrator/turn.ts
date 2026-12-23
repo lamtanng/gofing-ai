@@ -58,6 +58,8 @@ const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_in
 /** The question as stored with the session: goals on hold resume once it is answered. */
 type Pending = Question & { resume_goals?: string[] };
 const relaxChanges = (value: string): Change[] => JSON.parse(value.slice(value.indexOf('|') + 1)) as Change[];
+/** Criteria that say something about the home itself, so a provisional list means something. */
+const HOME_KEYS = BRIEF_KEYS.filter((k) => !k.startsWith('viewing_'));
 type SearchResult = { ranked: Ranked[]; relaxed: Relaxation[]; groups: Map<string, DedupeGroup>; maybe: Map<string, string[]> };
 type Turn = {
   /** the user's message, PII-scrubbed */
@@ -249,6 +251,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   function searchFlow(t: Turn, n = SEARCH_SHOW, partial = false) {
     const s = search(t);
+    // Nothing known yet: any list would be arbitrary, so only state the stock; the clarify module asks for the area.
+    if (s.ranked.length && !HOME_KEYS.some((k) => valueOf(t.brief, k) != null)) { t.out.text = fill(COPY.stock_only, { n: s.ranked.length }); return; }
     const vs = showResults(t, s, n);
     if (vs.length) t.out.text = fill(partial ? COPY.result_partial : COPY.result_found, { n: s.ranked.length }); else noResults(t);
   }

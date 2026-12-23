@@ -84,11 +84,11 @@ test('budget conflict asks with both values', async () => {
   await o.handleTurn({ text: SAMPLE }); const r = await o.handleTurn({ text: 'đổi ngân sách 15 triệu' });
   expect(questionOf(r.blocks).text).toContain('12 triệu');
 });
-test('vague first message: searches broadly and asks exactly one question (areas)', async () => {
+test('vague first message: asks exactly one question (areas), no arbitrary listings', async () => {
   const r = await o.handleTurn({ text: 'tìm nhà cho mình' });
   expect(r.blocks.filter((b) => b.type === 'question')).toHaveLength(1);
   expect(questionOf(r.blocks).id).toBe('missing_required:areas');
-  expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
+  expect(listingsOf(r.blocks)).toEqual([]);
 });
 test('interpretations are stated as editable assumptions', async () => {
   const r = await o.handleTurn({ text: SAMPLE });
@@ -431,4 +431,17 @@ test('criteria stated along with the choice are kept: applied, or asked about wh
   expect(b.areas?.value).toEqual(['Gò Vấp']); expect(b.size_min_m2?.value).toBe(30); expect(b.bedrooms).toMatchObject({ value: 2, pending_conflict: { value: 1 } });
   expect(questionOf(r.blocks).id).toBe('conflict:bedrooms'); expect(listingsOf(r.blocks)).toEqual([]);
   expect(assumptionsOf(r.blocks).map((a) => a.key)).toEqual(expect.arrayContaining(['areas', 'size_min_m2'])); expect(assumptionsOf(r.blocks).map((a) => a.key)).not.toContain('bedrooms');
+});
+test('no criteria yet: says how many listings there are and asks, without listing arbitrary ones', async () => {
+  const r = await withNlu({ intent: 'search', goals: ['search'] }).handleTurn({ text: 'Mình muốn thuê nhà' });
+  expect(textOf(r.blocks)).toMatch(/^Mình đang có \d+ căn/); expect(textOf(r.blocks)).not.toMatch(/tiêu chí/);
+  expect(listingsOf(r.blocks)).toEqual([]); expect(questionOf(r.blocks).id).toBe('missing_required:areas');
+  expect(createBriefRepo(db).getState('R1').seen_ids).toEqual([]); // nothing was shown, so nothing counts as seen
+  const next = await o.handleTurn({ quick_reply: { question_id: 'missing_required:areas', value: 'Gò Vấp' } });
+  expect(listingsOf(next.blocks).length).toBeGreaterThan(0); expect(listingsOf(next.blocks).every((l: any) => l.labels.budget_status !== 'within')).toBe(true);
+});
+test('one criterion is enough to search provisionally; a viewing date alone is not', async () => {
+  expect(listingsOf((await withNlu({ intent: 'search', goals: ['search'], patch: [{ key: 'bedrooms', raw: '2 phòng ngủ', mode: 'explicit' }] }).handleTurn({ text: 'tìm nhà 2 phòng ngủ' })).blocks).length).toBeGreaterThan(0);
+  briefRepo.save('R1', {}); o.newSession();
+  expect(listingsOf((await withNlu({ intent: 'search', goals: ['search'], patch: [{ key: 'viewing_date', raw: 'thứ 7 này', mode: 'explicit' }] }).handleTurn({ text: 'thứ 7 này đi xem nhà' })).blocks)).toEqual([]);
 });

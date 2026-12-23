@@ -41,6 +41,7 @@ export const COPY = {
   // --- turn replies (Task 17): statements only, the single question comes from the clarify module ---
   result_found: 'Mình tìm được {n} căn phù hợp với tiêu chí hiện tại.',
   result_none: 'Chưa có căn nào khớp tiêu chí hiện tại.',
+  stock_only: 'Mình đang có {n} căn cho thuê.',
   result_none_area: '{areas} hiện chưa có tin đăng nào.',
   relax_ask: 'Bạn có muốn đổi theo một trong các gợi ý này không?',
   result_relaxed_pet: 'Kết quả còn ít nên mình thêm các căn chưa rõ chính sách thú cưng.',
