@@ -4,7 +4,7 @@ import type {
 } from '@gofind/shared/contracts';
 import { BRIEF_KEYS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
-import { resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
+import { isViewingDay, resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
 import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict, sameValue, type Replaced } from '../../core/brief/stateMachine';
 import { briefSummary } from '../../core/brief/summary';
@@ -62,6 +62,7 @@ const GOAL_OF: Partial<Record<NluOutput['intent'], string>> = { compare: 'compar
 const INFO_GOAL = 'info:';
 /** … or: draft a message to its owner instead of booking it. */
 const DRAFT_GOAL = 'draft';
+const isUnread = (date: string | null | undefined, now: Date) => !date || !isViewingDay(date, now);
 /** Two viewings closer than this cannot both be made. */
 const CLASH_MS = 60 * 60e3;
 /** Intents that never answer the pending question, whatever number the model attached. */
@@ -82,6 +83,8 @@ type Turn = {
   resume?: string[];
   /** what this message says about the viewing: nothing, a day, or an hour (with or without a day) */
   when?: 'day' | 'hour';
+  /** a viewing day was said that cannot be used (passed, does not exist, not readable): the saved one is not what is meant */
+  badDay?: boolean;
   /** a number was said that is not on the list ("căn thứ 9") */
   offList?: boolean;
   /** the listing the message names by its id */
@@ -110,7 +113,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
   };
   const placeName = (id: string) => d.svc.places().find((p) => p.id === id)?.name ?? id;
   const valueOf = (brief: Brief, key: BriefKey) => (brief[key] && brief[key]!.status !== 'missing' ? brief[key]!.value : undefined);
-  const viewingDate = (brief: Brief) => { const v = valueOf(brief, 'viewing_date'); return typeof v === 'string' ? v : null; };
+  /** The wanted viewing day, while it is still ahead. */
+  const viewingDate = (t: Turn) => { const v = valueOf(t.brief, 'viewing_date'); return !t.badDay && typeof v === 'string' && isViewingDay(v, t.now) ? v : null; };
   const dayLabel = (date: string) => slotLabel(`${date}T12:00:00+07:00`).replace(/ \d\d:\d\d$/, '');
 
   function displayValue(key: BriefKey, v: unknown, raw: string | undefined, now: Date): string {
@@ -209,16 +213,34 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function keptViewing(t: Turn, id: string) {
     const mine = upcoming(t).filter((b) => b.listing_id === id);
     if (!t.when) return mine[0];
-    const day = viewingDate(t.brief); const hour = valueOf(t.brief, 'viewing_time');
+    const day = viewingDate(t); const hour = valueOf(t.brief, 'viewing_time');
     return mine.find((b) => b.slot.startsWith(day ?? '') && (t.when === 'day' || b.slot.slice(11, 16) === hour));
   }
   /** Conditions on the listing itself, checked by every path that books or writes. Says what is missing; true = stop here. */
-  function stopped(t: Turn, action: Action, id: string): boolean {
-    const l = d.svc.byId(id); const kept = action === 'book' ? keptViewing(t, id) : undefined;
+  function stopped(t: Turn, action: Action, id: string, slot?: string | null): boolean {
+    const l = d.svc.byId(id); const kept = action === 'book' && !slot ? keptViewing(t, id) : undefined; // an hour picked is a new wish
     const need = firstUnmet(action, { list: t.session.last_results.length, listing: true, available: !!l && isForRent(l), booked: !!kept });
     if (need === 'available') t.out.text = fill(COPY.listing_gone, { id });
     else if (need === 'not_booked') { t.out.text = fill(COPY.already_booked, { id, slot: slotLabel(kept!.slot) }); t.focus = id; }
     return need !== null;
+  }
+
+  /** The viewing of this listing is over and no other one is asked for: say so and offer its free hours. True = answered. */
+  function viewingOver(t: Turn, id: string): boolean {
+    if (t.when || d.gate.listPending().some((c) => c.action === 'book_viewing' && c.params.listing_id === id)) return false;
+    const over = past(t).filter((b) => b.listing_id === id).at(-1);
+    if (!over) return false;
+    t.focus = id;
+    t.out.text = fill(COPY.viewing_over, { id, slot: slotLabel(over.slot) });
+    const free = slotsOf(id, null);
+    if (free.length) t.question = slotQuestion(fill(COPY.view_again, { id }), free);
+    return true;
+  }
+  /** The listings of a question that are still for rent; the others are named once. */
+  function stillForRent(t: Turn, ids: string[]): string[] {
+    const gone = ids.filter((id) => { const l = d.svc.byId(id); return !l || !isForRent(l); });
+    for (const id of gone) { const text = fill(COPY.listing_gone, { id }); if (!t.out.notices.some((n) => n.text === text)) t.out.notices.push({ level: 'warn', text }); }
+    return ids.filter((id) => !gone.includes(id));
   }
 
   /** Slot matching the wanted time: exact HH:mm, inside a range, or the earliest free one. null = wanted time not free. */
@@ -297,7 +319,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.focus = id;
     const data = optionSource(t);
     if (!data.slots.length) { t.out.text = fill(COPY.booking_no_slots, { id }); return; }
-    const want = valueOf(t.brief, 'viewing_time'); const date = viewingDate(t.brief);
+    const want = valueOf(t.brief, 'viewing_time'); const date = viewingDate(t);
     if (key === 'viewing_time' && want !== undefined && date) {
       // The hour was given and is not free: say that, and offer what is — asking "what time?" again would ignore the user.
       const later = availableSlots(d.svc.byId(id)!, null, t.now, commits.bookedKeys()).find((s) => !s.startsWith(date));
@@ -314,22 +336,23 @@ export function createOrchestrator(d: OrchestratorDeps) {
       return;
     }
     t.out.text ??= fill(COPY.select_done, { id });
-    // An hour said without a day keeps only the slots at that hour, when there are any.
-    const at = data.slots.filter((s) => (Array.isArray(want) ? s.slice(11, 16) >= want[0] && s.slice(11, 16) <= want[1] : s.slice(11, 16) === want));
+    // An hour said without a day keeps only the slots at that hour, when there are any. The hour of an earlier day does not.
+    const at = t.when === 'day' ? [] : data.slots.filter((s) => (Array.isArray(want) ? s.slice(11, 16) >= want[0] && s.slice(11, 16) <= want[1] : s.slice(11, 16) === want));
     t.question = slotQuestion(COPY.missing_slot, at.length ? at : data.slots);
   }
 
   /** Book a specific listing (select / ref / quick reply), drafting the message with the template (0 tokens) unless one is given (null = none). */
   function bookListing(t: Turn, id: string, slot: string | null, others: string[], message?: string | null) {
-    const date = slot ? slot.slice(0, 10) : viewingDate(t.brief);
+    const date = slot ? slot.slice(0, 10) : viewingDate(t);
     const l = d.svc.byId(id);
-    if (!l || (!slot && stopped(t, 'book', id))) return;
+    if (!l || stopped(t, 'book', id, slot)) return;
     // The user moved on to this listing: a card for another one must not stay confirmable, whether or not this one can be booked.
     const old = d.gate.listPending().find((c) => c.action === 'book_viewing' && c.params.listing_id !== id);
     if (old) {
       d.gate.cancel(old.id);
       t.out.notices.push({ level: 'info', text: fill(COPY.booking_dropped, { old: String(old.params.listing_id), id }) });
     }
+    if (!slot && viewingOver(t, id)) return;
     if (!date) { askViewing(t, id, 'viewing_date'); return; }
     const free = slotsOf(id, date);
     const chosen = slot && free.includes(slot) ? slot : slot ? null : chooseSlot(t, free);
@@ -356,6 +379,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const pending = d.gate.listPending();
     const card = pending.find((c) => c.action === 'book_viewing');
     if (!card) return null;
+    const slot = String(card.params.slot);
+    if (slot.startsWith(viewingDate(t) ?? '-') && chooseSlot(t, [slot])) return null; // what is said now is what the card already has
     const message = pending.find((c) => c.action === 'send_message' && c.linked_to === card.id)?.params.text_template;
     d.gate.cancel(card.id);
     return { id: String(card.params.listing_id), message: typeof message === 'string' ? message : null };
@@ -423,7 +448,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   /** "Căn nào gần X hơn?" about the list on screen: the same listings, nearest first, with the distances stated. */
   function distanceFlow(t: Turn, ids: string[]): boolean {
-    const vs = nearestFirst(screenViews(t, ids));
+    if (!placesOf(t).length) return false;
+    const left = stillForRent(t, ids);
+    if (!left.length) return ids.length > 0;
+    const vs = nearestFirst(screenViews(t, left));
     const text = distanceText(t, vs);
     if (!text) return false;
     t.out.listings = vs;
@@ -433,7 +461,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
   }
 
   /** A message card alone (no booking): template text without a time, 0 tokens. */
-  function draftFlow(t: Turn, id: string | undefined) {
+  function draftFlow(t: Turn, id: string | undefined, written?: string) {
     const l = id ? d.svc.byId(id) : undefined;
     if (!l) { t.out.text = COPY.select_missing; return; }
     if (stopped(t, 'draft_message', l.id)) return;
@@ -443,14 +471,18 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const waiting = pending.find((c) => c.action === 'send_message' && c.linked_to && c.params.listing_id === l.id);
     if (waiting) {
       const booking = pending.find((c) => c.id === waiting.linked_to);
-      t.out.cards.push(...(booking ? [booking] : []), waiting);
-      t.out.text = fill(booking ? COPY.draft_with_booking : COPY.draft_ready, { id: l.id });
-      return;
+      const hour = String((booking ?? waiting).params.slot);
+      if (booking ? slotsOf(l.id, null).includes(hour) : new Date(hour) > t.now) {
+        t.out.cards.push(...[...(booking ? [booking] : []), waiting].map((c) => d.gate.renew(c))); // shown again = can be confirmed
+        t.out.text = fill(booking ? COPY.draft_with_booking : COPY.draft_ready, { id: l.id });
+        return;
+      }
+      d.gate.cancel((booking ?? waiting).id); // its hour is gone: a message without it
     }
     for (const c of pending) if (c.action === 'send_message' && !c.linked_to) d.gate.cancel(c.id); // an older draft on its own; bookings stay
     const slot = upcoming(t).find((b) => b.listing_id === l.id)?.slot;
     const v = viewOf(t, l);
-    const msg = templateComposer({ top: [toComposerCard(v)], best: l.id, owner_name: v.contact.name, ask: askItems(t, v), ...(!slot && { slot: false }) }).message;
+    const msg = !slot && written ? written : templateComposer({ top: [toComposerCard(v)], best: l.id, owner_name: v.contact.name, ask: askItems(t, v), ...(!slot && { slot: false }) }).message;
     const card = d.tools['gate.createConfirmation'].run({ action: 'send_message', params: { listing_id: l.id, text_template: scrubPii(msg).text.slice(0, 1000), text: '', ...(slot && { slot }) } }) as ConfirmationCard;
     t.out.cards.push(card);
     const again = commits.messages(t.viewer.user_id).some((m) => m.listing_id === l.id);
@@ -464,7 +496,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   async function compareFlow(t: Turn, indexes: number[], ids = pointedAt(t, indexes)) {
     if (ids.length < 2) { searchFlow(t); return; }
-    const vs = screenViews(t, ids);
+    const left = stillForRent(t, ids);
+    if (left.length < 2) { t.out.text = fill(COPY.need_two, { n: left.length }); return; }
+    const vs = screenViews(t, left);
     const r = await compose(t, vs, vs[0], 'ok', undefined, false);
     t.out.comparison = { text: r.output.compare, table: vs.map((v) => ({ id: v.id, price_vnd: v.price_vnd, ...(v.distance && { km: v.distance.km }) })) };
   }
@@ -490,6 +524,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const l = d.svc.byId(id);
     if (!l) { t.out.text = COPY.select_missing; return; }
     const v = viewOf(t, l);
+    stillForRent(t, [id]);
     t.focus = id;
     t.out.listings = [v];
     t.out.text = listingAnswer(v, question);
@@ -509,6 +544,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   /** Viewings of this user that are confirmed and still ahead, oldest first. */
   const upcoming = (t: Turn) => commits.bookings(t.viewer.user_id).filter((b) => new Date(b.slot) > t.now);
+  const past = (t: Turn) => commits.bookings(t.viewer.user_id).filter((b) => new Date(b.slot) <= t.now);
 
   /**
    * "Xong chưa?": answered from what was carried out and what still waits at the gate, never from the model.
@@ -517,11 +553,16 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function statusFlow(t: Turn) {
     const sent = commits.messages(t.viewer.user_id);
     const booked = upcoming(t).slice(-3);
+    const pending = d.gate.listPending();
     const lines = [
       ...booked.map((b) => fill(sent.some((m) => m.listing_id === b.listing_id) ? COPY.status_booked_sent : COPY.done_booked, { id: b.listing_id, slot: slotLabel(b.slot) })),
       ...(sent.length && !booked.some((b) => b.listing_id === sent.at(-1)!.listing_id) ? [fill(COPY.done_message, { id: sent.at(-1)!.listing_id })] : []),
-      ...d.gate.listPending().flatMap((c) => (c.action === 'book_viewing' ? [fill(COPY.status_wait_book, { id: String(c.params.listing_id), slot: slotLabel(String(c.params.slot)) })]
-        : c.action === 'send_message' ? [fill(COPY.status_wait_message, { id: String(c.params.listing_id) })] : [])),
+      ...booked.filter((b) => { const l = d.svc.byId(b.listing_id); return !l || !isForRent(l); }).map((b) => fill(COPY.status_gone, { id: b.listing_id })),
+      ...past(t).slice(-1).filter((p) => !booked.some((b) => b.listing_id === p.listing_id)).map((p) => fill(COPY.status_over, { id: p.listing_id, slot: slotLabel(p.slot) })),
+      ...pending.filter((c) => c.action === 'book_viewing').map((c) => fill(d.gate.expired(c) ? COPY.status_expired_book : COPY.status_wait_book, { id: String(c.params.listing_id), slot: slotLabel(String(c.params.slot)) })),
+      // The message of an expired booking comes back with the new booking card.
+      ...pending.filter((c) => c.action === 'send_message' && !pending.some((b) => b.id === c.linked_to && d.gate.expired(b)))
+        .map((c) => fill(d.gate.expired(c) ? COPY.status_expired_message : COPY.status_wait_message, { id: String(c.params.listing_id) })),
     ];
     t.out.text = lines.length ? lines.join(' ') : COPY.status_none;
   }
@@ -561,8 +602,14 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const bookGoal = goals.find((g) => g.startsWith('book'));
     const target = bookGoal?.split(':').slice(1).join(':') || 'best';
     const st: { s?: SearchResult; top: ListingView[]; best?: ListingView; slot?: string; message?: string; bookCard?: ConfirmationCard } = { top: [] };
-    const date = viewingDate(t.brief);
+    const date = viewingDate(t);
     const tokensOf = (ids: string[]) => d.telemetry.calls().filter((c) => ids.includes(c.call_id)).reduce((a, c) => a + c.input_tokens + c.output_tokens, 0);
+
+    const has = (goal: string) => goals.some((g) => g.split(':')[0] === goal);
+    // No search in this plan: what is compared or measured is what is on screen.
+    if (!plan.subtasks.some((s) => blockOf(s) === 'search') && (has('compare') || has('distance'))) st.top = screenViews(t, stillForRent(t, pointedAt(t, nlu.refs.map((r) => r.index ?? -1))));
+    /** Who the message is for: the listing decided on, the best of a new search, or the one this message is about. Never a guess. */
+    const writeTo = () => { const shown = t.session.last_results; return st.best?.id ?? (st.s ? st.top[0]?.id : about ?? (shown.length === 1 || /\btot nhat\b/.test(fold(t.text)) ? shown[0] : undefined)); };
 
     const handlers: Record<string, (ctx: StepCtx) => Promise<StepResult>> = {};
     for (const sub of plan.subtasks) {
@@ -590,6 +637,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
             if (!st.best) return { output: null, replan: { trigger: 'no_target' } };
             t.focus = st.best.id;
             if (stopped(t, 'book', st.best.id)) return { output: null, replan: { trigger: 'not_bookable' } };
+            if (viewingOver(t, st.best.id)) return { output: null, replan: { trigger: 'viewing_over' } };
             if (!date) return { output: null, replan: { trigger: 'missing_date' } };
             const free = slotsOf(st.best.id, date);
             const slot = chooseSlot(t, free);
@@ -602,11 +650,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
             return { output: { listing_id: st.best.id, slot } };
           }
           case 'compose': {
-            const best = st.best ?? st.top[0];
+            const best = st.best ?? st.top.find((v) => v.id === writeTo()) ?? st.top[0];
             if (!best) return { output: null, status: 'skipped' };
             const r = await compose(t, st.top.length ? st.top : [best], best, ctx.pressure, sub.id, !!st.slot);
             st.message = r.output.message;
-            t.out.comparison = { text: r.output.compare, table: (st.top.length ? st.top : [best]).map((v) => ({ id: v.id, price_vnd: v.price_vnd, ...(v.distance && { km: v.distance.km }) })) };
+            if (st.top.length > 1) t.out.comparison = { text: r.output.compare, table: st.top.map((v) => ({ id: v.id, price_vnd: v.price_vnd, ...(v.distance && { km: v.distance.km }) })) };
             return { output: { source: r.source }, tokens: tokensOf(r.call_ids), status: r.degraded ? 'degraded' : 'done' };
           }
           case 'gate_book': {
@@ -615,6 +663,13 @@ export function createOrchestrator(d: OrchestratorDeps) {
             return { output: st.bookCard.id };
           }
           case 'gate_message': {
+            if (!st.bookCard) { // on its own: the conditions of a message, not those of a booking
+              const to = writeTo();
+              if (!to) { askWhich(t); t.resume = [DRAFT_GOAL]; return { output: null, status: 'skipped' }; }
+              draftFlow(t, to, st.message);
+              if (st.s) t.out.text = `${foundText(st.s)} ${t.out.text}`;
+              return t.out.cards.length ? { output: t.out.cards.at(-1)!.id } : { output: null, status: 'skipped' };
+            }
             if (!st.message) return { output: null, status: 'skipped' };
             const text_template = scrubPii(st.message).text.slice(0, 1000);
             const card = d.tools['gate.createConfirmation'].run({
@@ -634,6 +689,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const trigger = r.replan?.trigger;
     if (st.s && !st.s.ranked.length) { noResults(t); t.resume = goals; }
     else if (trigger === 'no_target') askWhich(t);
+    // Already booked: the other half of the request still stands, unless the owner has been written to.
+    else if (trigger === 'not_bookable' && has('draft_message') && upcoming(t).some((b) => b.listing_id === st.best!.id) && stillForRent(t, [st.best!.id]).length
+      && !commits.messages(t.viewer.user_id).some((m) => m.listing_id === st.best!.id)) { const booked = t.out.text; draftFlow(t, st.best!.id); t.out.text = `${booked} ${t.out.text}`; }
     else if (!st.s && st.best && !t.question && (trigger === 'missing_date' || trigger === 'time_unavailable')) askViewing(t, st.best.id, trigger === 'missing_date' ? 'viewing_date' : 'viewing_time');
     else if (!t.out.text) t.out.text = t.out.listings?.length && st.s ? foundText(st.s) : st.best ? fill(COPY.select_done, { id: st.best.id }) : COPY.result_none;
   }
@@ -829,7 +887,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       cardCreated: false, searched: false,
     };
     const pending = session.pending_question as Pending | null;
-    let quick = req.quick_reply && pending && pending.id === req.quick_reply.question_id ? req.quick_reply : undefined;
+    let quick = req.quick_reply && pending && pending.id === req.quick_reply.question_id
+      && pending.options.some((o) => o.value === req.quick_reply!.value) ? req.quick_reply : undefined; // only what was offered
     // "Dùng lại …": only a value the last reply offered, so a client cannot write anything else through it.
     const undo = req.quick_reply && sessions.messages(session.id).filter((m) => m.role === 'assistant').at(-1)?.blocks
       ?.flatMap((b) => (b.type === 'assumptions' ? b.items : [])).find((a) => a.undo && req.quick_reply!.question_id === `undo:${a.key}` && a.undo.value === req.quick_reply!.value);
@@ -938,7 +997,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
       t.noPlace = norm.noDataPlaces;
       t.places = norm.places;
       // A day that cannot be read ("31/2", "qua Tết") is said so instead of being dropped in silence.
-      for (const v of norm.vague) if (v.key === 'viewing_date' && !resolveDateTime(v.raw, now)?.date) t.out.notices.push({ level: 'warn', text: fill(COPY.date_unread, { raw: v.raw.replace(/\?/g, '') }) });
+      for (const v of norm.vague) if (v.key === 'viewing_date' && isUnread(resolveDateTime(v.raw, now)?.date, now)) {
+        t.badDay = true; t.when ??= 'day';
+        t.out.notices.push({ level: 'warn', text: fill(COPY.date_unread, { raw: v.raw.replace(/\?/g, '') }) });
+      }
       for (const ref of nlu.refs) {
         const known = ref.index !== undefined ? !!session.last_results[ref.index] : !!focusOf(t) || session.last_results.length === 1; // no number said: the listing in focus, else ask
         if (known) continue;
@@ -1004,7 +1066,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       return n - [...by.values()].reduce((a, c) => a + c * c, 0) / n;
     };
     const focus = t.focus ?? t.session.focus_listing_id;
-    const date = viewingDate(t.brief);
+    const date = viewingDate(t);
     const vagueDate = t.vague.find((v) => v.key === 'viewing_date');
     const r = vagueDate ? resolveDateTime(vagueDate.raw, t.now) : null;
     return {
@@ -1015,7 +1077,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       bedroomValues: [...new Set(active.map((l) => l.bedrooms))].sort((a, b) => a - b),
       slots: focus ? slotsOf(focus, date) : [],
       lastResults: t.shown ?? t.session.last_results,
-      ...(r?.date && { dates: [r.date, ...(r.alt_date ? [r.alt_date] : [])] }),
+      ...(r?.date && !isUnread(r.date, t.now) && { dates: [r.date, ...(r.alt_date ? [r.alt_date] : [])] }),
       placeName,
     };
   }
@@ -1034,6 +1096,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       if (!text) return [];
       const blocks: AssistantBlock[] = [{ type: 'text', text }];
       const now = d.clock(); const at = now.toISOString(); const user = d.viewer().user_id;
+      const clash = card.action === 'book_viewing' ? commits.bookings(user).find((b) => b.listing_id !== id && Math.abs(Date.parse(b.slot) - Date.parse(String(card.params.slot))) < CLASH_MS) : undefined;
+      if (clash) blocks.push({ type: 'notice', level: 'warn', text: fill(COPY.time_clash, { id: clash.listing_id, slot: slotLabel(clash.slot) }) });
       const session = sessions.current(user, at);
       // A message alone is not a viewing yet: offer the next step, unless one of this listing is set or being prepared.
       const slots = card.action === 'send_message' && !card.linked_to ? slotsOf(id, null) : [];

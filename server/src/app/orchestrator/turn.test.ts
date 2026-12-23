@@ -961,7 +961,8 @@ test('a message about a booked listing carries the time of the viewing; a second
 });
 test('a message to another owner leaves the waiting booking alone', async () => {
   const { b } = await bookFirst(false);
-  await act('draft_message', { refs: [{ raw: 'nha', index: 1 }] }); expect(pendingBooking()?.id).toBe(b.id);
+  const r = await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn hai', index: 1 }] }).handleTurn({ text: 'nhắn chủ căn hai giúp mình' });
+  expect(cardsOf(r.blocks).map((c: any) => c.params.listing_id)).toEqual(['L006']); expect(pendingBooking()?.id).toBe(b.id);
 });
 test('choosing or booking a listing that already has a viewing says so; only a different time makes a new card', async () => {
   await bookFirst(true);
