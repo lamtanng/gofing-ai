@@ -40,7 +40,8 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 
 type Criteria = { areas: string[]; bedrooms?: number; max?: number; sizeMin?: number; petAccept: PetPolicy[] | null };
 
-function criteria(brief: Brief): Criteria {
+/** The hard search criteria of a brief, normalized. */
+export function criteria(brief: Brief): Criteria {
   const a = value(brief, 'areas');
   const areas = (Array.isArray(a) ? a : typeof a === 'string' ? [a] : []).filter((x): x is string => typeof x === 'string' && x.trim() !== '');
   const pet = value(brief, 'pet');
