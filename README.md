@@ -19,7 +19,9 @@ Mở **http://localhost:8080**.
 - DB SQLite nằm trên volume, nên dữ liệu, Brief và nhật ký còn nguyên khi khởi động lại container. API key thì **không** (chỉ ở RAM, xem mục 2).
 - Dừng: `Ctrl+C`, hoặc `docker compose down`. Xoá cả dữ liệu: `docker compose down -v`.
 
-<!-- TODO(coordinator): verify after Task 22 — chưa có Dockerfile/docker-compose.yml trong nhánh này. Theo plan Task 22: một service `app`, `build: .`, `ports: ["8080:8080"]`, volume `gofind-data:/app/data`, `extra_hosts: ["host.docker.internal:host-gateway"]`, image `node:26-slim`, `ENV PORT=8080 DB_PATH=/app/data/gofind.db`. Đối chiếu tên volume, lệnh `down -v` và thời gian build từ clone sạch (< 15 phút). -->
+Image `node:26-slim` hai stage; DB nằm trên volume `gofind-data` gắn vào `/app/var`. Từ clone sạch, `docker compose build --no-cache` rồi `up` mất khoảng 25 giây khi đã có base image (máy mới cần thêm thời gian pull `node:26-slim`).
+
+Kiểm tra nhanh các cổng an toàn trên container đang chạy: `bash scripts/gate-check.sh` (đặt key giả, chạy nhiệm vụ mẫu, quét key và SĐT đầy đủ trong response, log, DB).
 
 ### Chạy không cần API key (mock mode)
 
@@ -122,7 +124,7 @@ npx tsx server/src/main.ts   # API ở http://localhost:8080
 npm run dev -w web           # Vite dev server, proxy /api → http://localhost:8080
 ```
 
-<!-- TODO(coordinator): verify after Task 17/18 — `server/src/main.ts` chưa có trong nhánh này; đối chiếu biến môi trường (`PORT`, `DB_PATH`) và cổng Vite. -->
+Biến môi trường của server: `PORT` (8080), `DB_PATH` (`var/gofind.db`), `SEED_PATH` (`data/sample.json`), `WEB_DIST` (`web/dist`), `LOG_LEVEL`.
 
 Build bản web: `npm run build -w web` (ra `web/dist`, server phục vụ thư mục này khi có).
 
@@ -146,7 +148,6 @@ data/sample.json        Dữ liệu demo (toàn bộ tên và SĐT là giả)
 _specs/                 Phân tích đề, phản hồi BTC, thiết kế, plan, handover từng task
 ```
 
-<!-- TODO(coordinator): verify after Task 17/18 — `server/src/app/orchestrator/` và `server/src/http/` chưa có trong nhánh này. -->
 
 ---
 

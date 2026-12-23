@@ -2,7 +2,7 @@
 
 Prototype trợ lý AI tìm nhà thuê. Tài liệu này mô tả hệ thống **như đã code**. Căn cứ thiết kế là `_specs/06-design.md`; chỗ code khác thiết kế được ghi rõ và giải thích trong [DECISIONS.md](DECISIONS.md).
 
-> Các phần đánh dấu `TODO(coordinator)` (orchestrator, HTTP API, Docker, nhật ký token thật) mô tả theo thiết kế và plan (Task 17, 18, 22). Cần đối chiếu lại sau khi các task đó được merge.
+> Đã đối chiếu với code sau Task 17, 18, 22. Nhật ký token trong [Phụ lục B](#nhật-ký-token-thật) là **ước lượng** (chưa có provider thật trên máy dựng); cách lấy số đo thật ghi ngay trong phụ lục.
 
 **Mục lục**
 
@@ -81,7 +81,6 @@ flowchart LR
   LLM --> CALLS[(llm_calls)]
 ```
 
-<!-- TODO(coordinator): verify after Task 17/18 — tên file orchestrator (`server/src/app/orchestrator/turn.ts`) và thư mục `server/src/http/routes/` lấy theo plan; đối chiếu khi đã merge. -->
 
 ### 2.1 Bản đồ thư mục
 
@@ -106,14 +105,13 @@ flowchart LR
 | `confirmations.ts` | `confirmations`, `audit_log` (ngoại lệ có chủ đích: audit gắn chặt với gate, vẫn chỉ một repo ghi) |
 | `commitLog.ts` | `bookings`, `sent_messages` |
 | `telemetry.ts` | `llm_calls`, `turns` |
-| `sessions.ts` (Task 17) | `sessions`, `messages` <!-- TODO(coordinator): verify after Task 17/18 --> |
-| `plans`/`subtasks` | Chủ sở hữu do Task 17 quyết định <!-- TODO(coordinator): verify after Task 17/18 --> |
+| `sessions.ts` | `sessions`, `messages` |
+| `plans.ts` | `plans`, `subtasks` (trạng thái và token của subtask cập nhật theo từng bước) |
 
 ---
 
 ## 3. Luồng xử lý một lượt chat
 
-<!-- TODO(coordinator): verify after Task 17/18 — thứ tự bước dưới đây theo plan Task 17 (`handleTurn`) và handover Task 10/11/14/16; đối chiếu với `turn.ts` thật. -->
 
 ```mermaid
 sequenceDiagram
@@ -133,7 +131,7 @@ sequenceDiagram
   O->>O: normalizePatch(nlu, now, places) → giá trị Brief + vague + noDataPlaces
   O->>O: load → refreshStale → applyPatch → save (Brief state machine)
   O->>O: giải tham chiếu "căn thứ N" từ last_results
-  alt ≥ 2 goal
+  alt ≥ 2 goal và đủ tiêu chí bắt buộc
     O->>O: buildPlan → validatePlan → lưu plans/subtasks
     O->>O: runPlan: các tầng chạy Promise.all, đo budget
     opt cần văn (so sánh / tin nhắn chủ nhà)
@@ -141,7 +139,7 @@ sequenceDiagram
       M-->>O: JSON {compare, message chứa {{slot}}}
     end
     O->>G: gate.create(book_viewing) và gate.create(send_message, linked_to)
-  else 1 goal
+  else 1 goal, hoặc thiếu tiêu chí bắt buộc
     O->>O: chạy thẳng khối search / select / new_listings (không tạo plan)
   end
   O->>O: detectAmbiguities → pickQuestion (≤ 1 câu)
@@ -462,7 +460,7 @@ Màu vàng: nút gọi model (tốn token). Màu đỏ: nút `gate` (`needs_conf
 | `conflict_detected` (S2) | Hỏi mâu thuẫn kèm cả hai giá trị, vẫn dùng giá trị đã chốt |
 | `slot_taken` (S9) | Hỏi lại kèm các slot còn trống |
 
-**Kết quả mong đợi ở mock mode** (dữ liệu `data/sample.json`, giờ `2026-12-17T10:00+07:00`, theo handover Task 15 và test Task 17): top 3 là 3 căn khác nhau có quãng đường tới mốc P01; thẻ đặt lịch cho căn hạng 1 vào slot ngày `2026-12-19` (Thứ 7); thẻ tin nhắn liên kết; không có booking nào cho tới khi user xác nhận. <!-- TODO(coordinator): verify after Task 17/18 — đối chiếu với kết quả thật của `turn.test.ts`. -->
+**Kết quả mong đợi ở mock mode** (dữ liệu `data/sample.json`, giờ `2026-12-17T10:00+07:00`, theo handover Task 15 và test Task 17): top 3 là 3 căn khác nhau có quãng đường tới mốc P01; thẻ đặt lịch cho căn hạng 1 vào slot ngày `2026-12-19` (Thứ 7); thẻ tin nhắn liên kết; không có booking nào cho tới khi user xác nhận. Kết quả chạy thật ở mock mode: top 3 là **L002** (4,3 km), **L006** (4,4 km), **L001** (đại diện nhóm gộp L001 + L017, 4,2 km); "quận 1" được hiểu là mốc P01 (Chợ Bến Thành); hai thẻ cho L002 lúc **T7 19/12 10:00** (giờ sớm nhất còn trống, nêu thành giả định sửa được); 2 lần gọi (nlu, composer), 0 booking.
 
 ### 8.5 Chênh lệch với JSON minh hoạ của thiết kế
 
@@ -515,7 +513,7 @@ Chỉ là **ước lượng** bằng chính hàm `estimateTokens` của dự án
 | composer (S8) | ~143 | ~137 (3 thẻ rút gọn) | ~280 | 450 | 900 / 450 |
 | **Tổng** | | | **~608** | **≤ 650** | 1920 / 780 (có dự phòng) |
 
-<!-- TODO(coordinator): sau khi chạy thật, cập nhật bảng này bằng số đo từ `llm_calls` (provider usage) và ghi chênh lệch so với ước lượng. -->
+Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 612 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
 
 ---
 
@@ -564,7 +562,7 @@ sequenceDiagram
 - Thực thi bằng `params_json` **đọc từ DB**, không lấy tham số từ client; hash phải khớp.
 - Executor lỗi (ví dụ trùng slot, UNIQUE trên `bookings(listing_id, slot)`) → rollback, trả `executor_failed`, xác nhận vẫn pending.
 - `deposit`, `price_offer` (`financial_legal`) → `create` throw `blocked`. Không vai nào, kể cả model, gọi được `commit` ngoài cổng này.
-- HTTP (Task 18): `invalid_token`, `used`, `expired`, `hash_mismatch`, `dependency_pending`, `executor_failed` → 409; `blocked` → 403. <!-- TODO(coordinator): verify after Task 17/18 -->
+- HTTP (Task 18): `invalid_token`, `used`, `expired`, `hash_mismatch`, `dependency_pending`, `executor_failed` → 409; `blocked` → 403, `not_found` → 404. Body lỗi luôn là `{ok:false, reason}`.
 
 ### 10.4 Chống chèn chỉ dẫn
 
@@ -585,7 +583,7 @@ sequenceDiagram
 - `sanitizeError` xoá chuỗi key (cả dạng JSON-escape, URL-encode) và các mẫu giống key khỏi mọi message lỗi; `stripSecret` xoá key nếu model lặp lại nó.
 - Request chỉ tới `chatCompletionsUrl(baseUrl)` user nhập (bỏ `/` cuối, không thành `//`), `redirect: 'error'` để header `Authorization` không đi tới host khác. Không có telemetry ra ngoài.
 - Web: ô key `type=password`; gửi xong thì xoá state; không dùng `useMutation` (mutation cache giữ biến request).
-- Fastify logger `redact` cho `req.headers.authorization`, `req.body.apiKey` (Task 18). <!-- TODO(coordinator): verify after Task 17/18 -->
+- Fastify logger `redact` cho `req.headers.authorization`, `req.body.apiKey`, `*.apiKey` (`LOGGER_REDACT` trong `server/src/app.ts`); logger chỉ ghi method, url, status, thời gian, không ghi body. Body lỗi là mã cố định (`invalid_input`, `server_error`…), không lặp lại input.
 - Reset toàn bộ **không** xoá key (có nút Xoá key riêng); khởi động lại tiến trình thì mất key (chấp nhận được).
 
 ---
@@ -596,7 +594,7 @@ sequenceDiagram
 - `usage_source`: `provider` (lấy `usage` của provider, kể cả `prompt_tokens_details.cached_tokens`/`prompt_cache_hit_tokens`), `estimated` (ký tự / 3.5 khi provider không trả usage), `mock`.
 - `task_id` do giám khảo đặt (`telemetry.setTask`; mặc định `T1`) gắn cho mọi lần gọi sau đó. Lượt đếm theo từng task (`nextTurn`), `duration_ms` của task = tổng thời gian server xử lý các lượt (`finishTurn`).
 - Kiểm tra kết nối cũng là một lần gọi (`agent: settings`, `purpose: connection_test`) và được ghi log.
-- `GET /api/log/export` (Task 18) trả đúng schema của đề (`ExportLogSchema` trong `shared/src/contracts/llm.ts`) và thêm trường: `run_id`, `model`, `provider_host` (chỉ host, hoặc `"mock"`), `tasks[].{task_id, duration_ms, plan, plans[], subtasks[].{id, status, tokens_used, token_budget, plan_id}, calls[], totals.{calls, input_tokens, output_tokens, total_tokens, cache_hits}}`. Trúng cache không phải là lần gọi model nên không nằm trong `calls`. <!-- TODO(coordinator): verify after Task 17/18 -->
+- `GET /api/log/export` (Task 18) trả đúng schema của đề (`ExportLogSchema` trong `shared/src/contracts/llm.ts`) và thêm trường: `run_id`, `model`, `provider_host` (chỉ host, hoặc `"mock"`), `tasks[].{task_id, duration_ms, plan, plans[], subtasks[].{id, status, tokens_used, token_budget, plan_id}, calls[], totals.{calls, input_tokens, cached_input_tokens, output_tokens, total_tokens, cache_hits}}`. Trúng cache không phải là lần gọi model nên không nằm trong `calls`.
 
 ---
 
@@ -628,7 +626,7 @@ Không có bảng `users`: mỗi vai (`guest`, `renter`, `owner` theo `owner_id`
 
 ### 12.3 API (design §12, Task 18)
 
-<!-- TODO(coordinator): verify after Task 17/18 -->
+Code: `server/src/app.ts` (`buildApp`), `server/src/http/context.ts` (nối module), `server/src/http/routes/*.ts`. Chi tiết body và mã lỗi của từng endpoint: `_specs/handover/task-18-http-api.md`.
 
 | Nhóm | Endpoint |
 |---|---|
@@ -642,15 +640,15 @@ Không có bảng `users`: mỗi vai (`guest`, `renter`, `owner` theo `owner_id`
 
 Ngữ nghĩa giám khảo (design §17.7):
 
-- **Phiên mới:** session mới; xoá `last_results`, `pending_question`, các xác nhận đang chờ. Giữ Brief, `seen_ids`, `last_search_at`, bookings.
-- **Reset toàn bộ:** xoá toàn bộ DB, đặt lại clock, vai, task_id, rồi seed lại `data/sample.json`. Key trong RAM **không** bị xoá.
+- **Phiên mới:** session mới (rỗng `last_results`, `pending_question`), huỷ các xác nhận đang chờ. Giữ Brief, `seen_ids`, `last_search_at`, bookings.
+- **Reset toàn bộ:** xoá toàn bộ DB (vai, task_id, run_id về mặc định), rồi seed lại `data/sample.json`. **Giữ** giờ giám khảo đã đặt và key trong RAM (xem DECISIONS §5).
 - **Import `replace`:** xoá listings, places, xác nhận đang chờ, `seen_ids`, `last_results`. Giữ Brief, audit, `llm_calls`. **Import `append`:** trùng `id` thì ghi đè. Bản ghi không hợp lệ bị bỏ qua và báo lỗi theo từng bản ghi (`index`, `id`, field sai).
 
 ---
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Tại thời điểm viết tài liệu (trước khi merge Task 17/18/22): **58 file, 589 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau Task 22: **65 file, 638 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
@@ -665,7 +663,9 @@ Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `
 | Dữ liệu mẫu | `sample.test.ts`: đủ ca khó, 3 câu chèn chỉ dẫn, không có "Đầm Sen" |
 | Web | test component cho Toolbar, Settings, Chat, Brief, PlanLog, ListingCard, ConfirmationCard… (jsdom) |
 
-<!-- TODO(coordinator): cập nhật số test sau khi merge Task 17/18/22 (thêm `turn.test.ts`, `api.test.ts`). -->
+| Orchestrator | `turn.test.ts`: nhiệm vụ mẫu e2e ở mock mode (3 căn khác nhau có quãng đường, 2 thẻ, slot 19/12, ≤ 2 lần gọi), không lộ SĐT, 0 booking, tin chèn chỉ dẫn không lên đầu, "Căn thứ 2 đi"/"Có căn nào mới không?" 0 lần gọi, mâu thuẫn ngân sách, 1 câu hỏi khi mơ hồ, căn không có slot → hỏi 2 lựa chọn, Phiên mới huỷ thẻ |
+| HTTP | `api.test.ts`: key chỉ trả dạng che và không có trong mọi response, owner chỉ thấy số của mình, token cũ sau sửa → 409, export đúng schema, import/reset, giờ giám khảo, lịch sử che lại theo vai, PII trong tin nhắn sửa, slot không hợp lệ → 400 |
+| Docker | `scripts/gate-check.sh` trên container: key không có trong response/log/DB, guest không thấy SĐT đầy đủ, 0 booking chưa xác nhận |
 
 ---
 
@@ -1244,9 +1244,9 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 ## Nhật ký token thật
 
-<!-- TODO(coordinator): điền số liệu sau khi chạy -->
-
-> **Chưa có số đo.** Phần này cần app chạy thật (Task 17/18/22). Cách lấy theo plan Task 23:
+> **Đây là số ước lượng, không phải số đo của provider.** Máy dựng không có provider nào (không key, không Ollama), nên số dưới đây lấy từ `npx tsx scripts/estimate-token-log.ts`: app chạy trọn nhiệm vụ mẫu, `llm.call` gửi prompt thật tới một provider giả (trả lời như mock mode, **không** trả `usage`), nên mọi lần gọi được ghi `usage_source: "estimated"` (ký tự / 3.5) từ chính prompt đã gửi. File đầy đủ: [`docs/sample-token-log.estimated.json`](docs/sample-token-log.estimated.json). Tokenizer thật với tiếng Việt có dấu thường cho số **cao hơn**.
+>
+> Lấy số đo thật:
 > 1. Chạy `docker compose up --build`, mở Cài đặt, nhập base URL `http://host.docker.internal:11434/v1`, model `qwen2.5:3b` (hoặc model nhỏ tương đương), key là chuỗi bất kỳ; bấm Kiểm tra kết nối.
 > 2. Trên thanh công cụ: Task ID `T1`, giờ `2026-12-17 10:00` (+07:00), Phiên mới.
 > 3. Gõ nhiệm vụ mẫu, rồi "Căn thứ 2 đi" và "Có căn nào mới không?" (2 lượt sau phải 0 lần gọi).
@@ -1257,22 +1257,32 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | run_id | model | provider_host | task_id | duration_ms | Thời điểm (clock) |
 |---|---|---|---|---|---|
-| <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | T1 | <!-- TODO --> | 2026-12-17T10:00+07:00 |
+| `2026-12-23-52…` | loopback-estimate (giả) | loopback.invalid | T1 | 43 | 2026-12-17T10:00+07:00 |
 
 **Từng lần gọi (`tasks[].calls[]`)**
 
 | call_id | turn | agent | subtask_id | purpose | input_tokens | cached_input_tokens | output_tokens | usage_source | retry_of | latency_ms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| <!-- TODO --> | | | | | | | | | | |
+| `c-e69988c4…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 328 | 0 | 128 | estimated | — | 21 |
+| `c-e2011a54…` | 1 | composer | S8 | compose | 284 | 0 | 116 | estimated | — | 1 |
 
 **Subtask so với ngân sách (`tasks[].subtasks[]`)**
 
-| id | status | tokens_used | token_budget |
-|---|---|---|---|
-| <!-- TODO --> | | | |
+| id | agent | status | tokens_used | token_budget |
+|---|---|---|---|---|
+| S1 | model:nlu | done | 456 | 900 |
+| S2 | code:brief | done | 0 | 0 |
+| S3 | code:search | done | 0 | 0 |
+| S4 | code:rank | done | 0 | 0 |
+| S5 | code:geo | done | 0 | 0 |
+| S6 | code:slots | done | 0 | 0 |
+| S7 | code:decide | done | 0 | 0 |
+| S8 | model:composer | done | 400 | 1350 |
+| S9 | gate | waiting_confirmation | 0 | 0 |
+| S10 | gate | waiting_confirmation | 0 | 0 |
 
 **Tổng (`tasks[].totals`)**
 
 | calls | input_tokens | output_tokens | total_tokens | cache_hits | So với total_budget (1920 + 780) |
 |---|---|---|---|---|---|
-| <!-- TODO --> | | | | | |
+| 2 | 612 | 244 | 856 | 0 | 32% input, 31% output |

@@ -87,7 +87,7 @@ Ghi lại các lựa chọn chính, phương án đã cân nhắc, lý do, và c
 - **Clock:** giờ hiện tại là giờ giám khảo đặt cộng thời gian thực đã trôi; mọi ngày giờ theo `+07:00`. Module lõi không gọi `Date.now()`, nhận `now` qua tham số. TTL token xác nhận tính theo giờ thực.
 - **Slot xem nhà:** chỉ slot có trong `viewing_slots`, sau `now`, chưa có trong `bookings`. Giờ user muốn không có trong danh sách → hỏi lại kèm slot còn trống. Căn tốt nhất không còn slot đúng ngày → **không tự đổi căn**, hỏi 1 câu với 2 lựa chọn.
 - **Hành động cam kết là mô phỏng:** ghi DB và audit, không gửi SMS/email thật.
-- **Tin nhắn sửa trên thẻ xác nhận** được thực thi nguyên văn bằng code, không đưa lại cho model. Thiết kế yêu cầu nội dung sửa vẫn qua `scrubPii` (design §17.5). <!-- TODO(coordinator): verify after Task 17/18 — `actionGate.edit` hiện không gọi `scrubPii`; cần route hoặc orchestrator làm việc này. -->
+- **Tin nhắn sửa trên thẻ xác nhận** được thực thi nguyên văn bằng code, không đưa lại cho model. Thiết kế yêu cầu nội dung sửa vẫn qua `scrubPii` (design §17.5). Route `POST /api/confirmations/:id/edit` lọc `text` và `note` bằng `scrubPii` trước khi gọi `actionGate.edit`.
 - **"Model nhỏ cho việc đơn giản":** giám khảo chỉ nhập một model, nên việc đơn giản làm bằng code, không gọi model.
 
 ---
@@ -140,7 +140,9 @@ Tóm tắt các mục "Lệch so với plan" trong `_specs/handover/task-*.md`. 
 | 20 — Chat | Nhãn tin đăng chép nguyên văn sang `web/src/copy.ts` (web không import được code server); nút "Bỏ qua" chỉ ẩn thẻ ở trình duyệt (chưa có endpoint huỷ); khoá Xác nhận khi có sửa đổi chưa lưu; đổi vai/Phiên mới/Reset xoá hội thoại đang hiển thị (tránh lộ số đầy đủ của vai owner) |
 | 21 — Brief, Kế hoạch & Log | Hiện cả tiêu chí `missing` để thêm được từ màn Brief; nút Xác nhận cho cả `inferred` và `stale`; tổng token tính ở client từ `calls` |
 
-<!-- TODO(coordinator): thêm ruling của Task 17, 18, 22 sau khi merge. -->
+| 17 — Orchestrator | nlu và cập nhật Brief chạy trước khi lập plan (goals lấy từ nlu), S1/S2 trong plan chỉ trả lại kết quả đã có; tạo đề xuất mới thì huỷ thẻ đang chờ cũ (không để hai lịch hẹn treo cùng lúc); lượt chọn căn hoặc bấm nút soạn tin bằng template (0 token); đã chọn được slot thì không hỏi `viewing_time`, nêu thành giả định sửa được trên thẻ; câu ≥ 2 goal nhưng thiếu tiêu chí bắt buộc thì tìm rồi hỏi, chưa lập plan |
+| 18 — HTTP | Reset seed lại `data/sample.json` và **giữ giờ giám khảo** (đặt lại giờ giữa các lần thử là việc của giám khảo, không nên mất khi reset); DB ở `var/` chứ không ở `data/` (volume sẽ che `sample.json`); vai mặc định `guest`, `user_id` suy ra từ vai; `hash_secret` cho hash SĐT tự sinh một lần và lưu trong `app_state` (không phải key, cần để gộp trùng ổn định qua restart); lọc PII nội dung sửa ở route; executor đặt lịch kiểm lại slot lúc thực thi; lịch sử trả về được che lại theo vai hiện tại |
+| 22 — Docker | Volume gắn `/app/var`; chạy `node --import tsx` (không `npx`, tránh gọi mạng lúc khởi động); user `node`, không root; image giữ dev deps để không cần bước compile server; thêm `scripts/gate-check.sh` |
 
 ---
 
@@ -153,14 +155,14 @@ Khi mâu thuẫn, thứ tự ưu tiên là design > plan > code. Các chỗ dư�
 | Tên file | design: `pii/scrub.ts`, `planner/templates.ts`, prompt ở `server/src/prompts/` | `core/privacy/pii.ts`, `core/planner/blocks.ts` + `build.ts`, `app/agents/prompts.ts` | Chỉ là tên |
 | Bảng `users` | design §12 có bảng `users` | Schema không có; mỗi vai là user demo cố định | Đúng với giả định "mỗi vai một user demo" |
 | `total_budget` plan mẫu | design §8.4: 2600/800/3/30000 (minh hoạ) | 1920/780/2/25680 | Ruling Task 12 |
-| Số tin gần nhất gửi nlu | design §4.1: 2 tin | `runNlu` nhận tối đa 3 (`MAX_RECENT`), orchestrator quyết số truyền vào | <!-- TODO(coordinator): verify after Task 17 --> |
+| Số tin gần nhất gửi nlu | design §4.1: 2 tin | `runNlu` nhận tối đa 3 (`MAX_RECENT`); orchestrator truyền tối đa 3 tin user gần nhất (không tính tin hiện tại) | Mỗi tin cắt 120 ký tự nên thêm 1 tin tốn ≤ ~35 token |
 | Chữ ký `llm.call` | design §11: `{agent, purpose, subtask_id, messages, max_tokens, json}` | `{agent, purpose, subtask_id?, system, user, max_tokens, json, retry_of?}` | Luôn đúng 2 message: system + user |
 | Trạng thái subtask | design §8.1 không có `degraded` | `SubtaskStatus` có `degraded` | Dùng khi composer rơi về template do hết ngân sách (design §8.3 có nhắc) |
-| Volume Docker | design §15: `./data:/app/data` | plan Task 22: named volume `gofind-data:/app/data` | <!-- TODO(coordinator): verify after Task 22 --> |
-| Image runtime | design §15: chỉ `dist` + production deps | plan Task 22: copy source, chạy `npx tsx server/src/main.ts` | <!-- TODO(coordinator): verify after Task 22 --> |
+| Volume Docker | design §15: `./data:/app/data` | Named volume `gofind-data:/app/var` | Volume ở `/app/data` sẽ che `data/sample.json`; named volume chạy giống nhau trên Windows/WSL/macOS |
+| Image runtime | design §15: chỉ `dist` + production deps | Copy source + node_modules, chạy `node --import tsx server/src/main.ts` | Không có bước compile server; đổi lại image lớn hơn |
 | Vị trí tài liệu | plan Task 23: `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` | Đặt ở gốc repo | Đề yêu cầu nộp `ARCHITECTURE.md`, `README`, `DECISIONS.md`; để ở gốc cho giám khảo thấy ngay |
 | Chú thích trong `mock.ts` | ghi "metered as an estimated call" | `llm.call` ghi mock với `usage_source: "mock"`, 0 token | Chỉ chú thích code lệch, hành vi đúng thiết kế |
-| PII trong tin nhắn sửa trên thẻ | design §17.5: nội dung vẫn qua PII scrub | `actionGate.edit` không gọi `scrubPii` | <!-- TODO(coordinator): verify after Task 17/18 --> |
+| PII trong tin nhắn sửa trên thẻ | design §17.5: nội dung vẫn qua PII scrub | Route edit gọi `scrubPii` trước `actionGate.edit` | Gate giữ vai trò kiểm tham số + token; lọc PII là việc của lớp nhận input |
 
 ---
 
@@ -196,11 +198,8 @@ Khi mâu thuẫn, thứ tự ưu tiên là design > plan > code. Các chỗ dư�
 
 ## 8. Phần còn thiếu, theo thứ tự ưu tiên
 
-<!-- TODO(coordinator): cập nhật sau khi merge Task 17/18/22 và chạy thật. -->
-
-1. **Nhật ký token thật với model thật** (ARCHITECTURE.md, mục "Nhật ký token thật") và đối chiếu với `total_budget`.
-2. **Kiểm thử tay đầu-cuối trên container** theo plan Task 20–22 (nhiệm vụ mẫu, đổi slot rồi xác nhận hai thẻ, "Có căn nào mới không?" sau Phiên mới, quét key và SĐT trên log/response/DB).
-3. **`scrubPii` cho nội dung tin nhắn sửa trên thẻ xác nhận** (design §17.5), nếu Task 17/18 chưa làm.
+1. **Nhật ký token với provider thật** (ARCHITECTURE.md, Phụ lục B hiện là số ước lượng) và đối chiếu với `total_budget`.
+2. **Kiểm thử tay trên giao diện** (bấm qua các màn trên container). Phần API và cổng an toàn đã kiểm tự động (`api.test.ts`, `scripts/gate-check.sh`).
 4. **Endpoint huỷ thẻ xác nhận** (`POST /api/confirmations/:id/cancel`), để nút Huỷ trên UI có tác dụng ở server.
 5. **Chuyển `Candidate`, `Ranked`, `Relaxation` và `call_ids` của subtask vào `shared/src/contracts`** (đề xuất của handover Task 9 và 12).
 6. **Model planner fallback** cho ý định ngoài template, kiểm tra bằng `validatePlan` sẵn có.
