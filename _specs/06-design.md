@@ -110,7 +110,7 @@ Mỗi tiêu chí:
 { key, value, status: 'confirmed'|'inferred'|'missing'|'stale',
   source: 'user_message'|'quick_reply'|'brief_editor'|'inferred_from:<msg_id>'|'default',
   confirmed_at?: ISO, updated_at: ISO, raw?: string /* cụm gốc, đã che */,
-  pending_conflict?: { value, raw, at } }
+  pending_conflict?: { value, alt?, raw, at } }  // alt: giá trị thứ hai đang cân nhắc ("10 hay 13 triệu")
 ```
 
 | key | Kiểu | Bắt buộc để tìm | Ghi chú |
