@@ -111,3 +111,8 @@ test('asking whether the booking is done is not a request to book', () => {
   expect(rec('đặt lịch được chưa bạn', { intent: 'ask_status' }).nlu.goals).toEqual([]);
   expect(rec('đặt lịch xem căn 2 đi', { intent: 'unknown' }).nlu.goals).toEqual(['book:ref:2']);
 });
+test('words around an amount that the model left out ("khoảng", "trên") are read back from the message', () => {
+  const b = (text: string, raw: string, key: any = 'budget_max_vnd') => item(rec(text, { intent: 'search', patch: [{ key, raw, mode: 'explicit' }] }), 'budget_max_vnd')?.raw;
+  expect(b('căn 2 phòng khoảng 10 củ', '10 củ')).toBe('khoảng 10 củ'); expect(b('giá 8 đến 10 triệu', '10 triệu')).toBe('8 đến 10 triệu');
+  expect(b('lương 40 triệu nên thuê tầm 12 triệu', '12 triệu')).toBe('12 triệu'); // another amount in the message is not this one
+});

@@ -99,7 +99,12 @@ export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { it
         const areas = wanted(named);
         // Districts the user named are the whole answer; the model's value only stands in for a name the table lacks.
         const guess = named.length ? [] : wanted(Array.isArray(value) ? [...new Set(value.flatMap(areasIn))] : []);
-        if (areas.length) push('areas', areas, mode, raw);
+        const before = items.find((i) => i.key === 'areas'); // the model may give one entry per district
+        if (before && (areas.length || guess.length)) {
+          before.value = [...new Set([...(before.value as string[]), ...areas, ...guess])];
+          before.raw = `${before.raw}, ${raw}`;
+          if (guess.length && !guessed.includes('areas')) { before.mode = 'inferred'; guessed.push('areas'); }
+        } else if (areas.length) push('areas', areas, mode, raw);
         else if (guess.length) pushGuess('areas', guess, raw);
         else if (!named.length) vague.push({ key, raw });
         break;

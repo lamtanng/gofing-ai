@@ -138,3 +138,9 @@ test('excluded districts are taken out of the stated areas and reported', () => 
   const kept = normalizePatch({ ...nlu([e('areas', 'Bình Thạnh, Gò Vấp')]), exclude_areas: ['Gò Vấp'] }, THU, []);
   expect(val(kept, 'areas')).toEqual(['Bình Thạnh']);
 });
+test('districts given in separate entries are all kept, in order, once each', () => {
+  const two = normalizePatch(nlu([e('areas', 'Bình Thạnh'), e('areas', 'Phú Nhuận'), e('areas', 'Bình Thạnh')]), THU, []);
+  expect(two.items).toEqual([expect.objectContaining({ key: 'areas', value: ['Bình Thạnh', 'Phú Nhuận'], mode: 'explicit' })]);
+  const mixed = normalizePatch(nlu([e('areas', 'Gò Vấp'), { ...e('areas', 'Thảo Điền'), value: ['Thủ Đức'] }]), THU, []);
+  expect(mixed.items[0].value).toEqual(['Gò Vấp', 'Thủ Đức']); expect(mixed.guessed).toEqual(['areas']);
+});

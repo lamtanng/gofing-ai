@@ -89,6 +89,10 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   const saysValue = (key: string, raw: string) => !!raw && f.includes(raw) && (key !== 'bedrooms' || /phong|pn|studio/.test(raw));
   patch = patch.map((p) => (p.mode === 'inferred' && SAID_OUTRIGHT.has(p.key) && saysValue(p.key, fold(p.raw)) ? { ...p, mode: 'explicit' as const } : p));
 
+  // "khoảng 10 củ" cut down to "10 củ" changes the amount: when the code's reading of the message contains the model's, it is used.
+  const money = code.patch.find((p) => p.key.startsWith('budget_'));
+  patch = patch.map((p) => (money && p.key.startsWith('budget_') && fold(p.raw) && fold(money.raw) !== fold(p.raw) && fold(money.raw).endsWith(fold(p.raw)) ? { ...p, raw: money.raw } : p));
+
   // Which words are a place is the model's reading. Code only checks facts: the words are in the message (or name a
   // place we have data for), say more than "gần nhất", and are not the district the same message asks to live in.
   const home = new Set(patch.filter((p) => p.key === 'areas').flatMap((p) => findAreasInText(p.raw)));
