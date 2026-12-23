@@ -45,3 +45,12 @@ test.each([
 ])('financial request "%s" → %s', (t, kind) => expect(detectFinancial(t)).toBe(kind));
 test.each(['tìm căn tối đa 12 triệu', 'giá có thể đã thay đổi không', 'căn nào giá tốt nhất', 'đặt lịch xem căn 1'])(
   'not financial: %s', (t) => expect(detectFinancial(t)).toBeNull());
+
+test('asking what is new, in other words, still costs no model call', () => {
+  for (const s of ['có căn mới chưa bạn', 'hôm nay có gì mới cho mình không', 'còn căn nào mới nữa không', 'co can nao moi ko']) expect(fastPath(s, { lastResults: [] })).toEqual({ kind: 'new_listings' });
+  for (const s of ['mình cần tìm nhà mới', 'Bình Thạnh có căn nào mới không', 'mình có nhà mới xây muốn cho thuê']) expect(fastPath(s, { lastResults: [] })).toBeNull();
+});
+test('asking the owner for a lower price is a price offer, a lower budget is not', () => {
+  expect(detectFinancial('vậy hỏi chủ nhà bớt còn 9 triệu được không')).toBe('price_offer');
+  expect(detectFinancial('giảm ngân sách xuống 9 triệu')).toBeNull();
+});

@@ -95,3 +95,22 @@ test('"đổi sang thứ 3" adds no morning; "sáng thứ 3" does', () => {
   const time = (t: string) => ruleParse(t).patch.find((p) => p.key === 'viewing_time')?.raw;
   expect(time('à đổi sang thứ 3 nha')).toBeUndefined(); expect(time('đổi sang sáng thứ 3')).toBe('sáng'); expect(time('sang thu 3 di xem nha')).toBe('sang');
 });
+
+test('"căn đầu tiên" is the first listing; "tuần tới" is next week, not a place', () => {
+  expect(ruleParse('ok vậy qua xem căn đầu tiên thứ 7 này được không').refs).toEqual([{ raw: 'căn đầu tiên', index: 0 }]);
+  const r = ruleParse('thứ hai tuần tới cô qua coi nhà được hông');
+  expect(r.places_raw).toEqual([]); expect(r.patch).toContainEqual({ key: 'viewing_date', raw: 'thứ hai tuần tới', mode: 'explicit' });
+});
+test('English day names and other ways to ask for what is new', () => {
+  const r = ruleParse('book viewing căn đầu Saturday nha');
+  expect(r.patch).toContainEqual({ key: 'viewing_date', raw: 'Saturday', mode: 'explicit' }); expect(r.goals).toEqual(['book:ref:1']);
+  expect(ruleParse('có căn mới chưa bạn').intent).toBe('new_listings');
+});
+test('a question about a listing on the list is a question, not a selection or a search', () => {
+  for (const s of ['căn 2 có thang máy không?', 'căn 1 còn k ad', 'căn thứ 2 bao nhiêu mét vuông', 'căn 3 nuôi chó được không']) expect(ruleParse(s)).toMatchObject({ intent: 'ask_listing_info', goals: [] });
+  expect(ruleParse('căn thứ 2 đi').intent).toBe('select');
+  expect(ruleParse('đặt lịch căn 2 được không').intent).toBe('book');
+});
+test('"nhắn chủ nhà" asks for a message draft', () => {
+  expect(ruleParse('đặt lịch xem căn tốt nhất thứ 7 và nhắn chủ nhà').goals).toEqual(['book:best', 'draft_message:best']);
+});
