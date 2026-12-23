@@ -47,5 +47,8 @@ export function listingAnswer(v: ListingView, question: string): string {
   if (said.length) return `${v.id}: ${said.join('; ')}.`;
   const price = `${formatVnd(v.price_vnd)}/tháng${v.labels.stale_price ? ` (${COPY.info_price_stale})` : ''}`;
   const facts = [fill(COPY.value_bedrooms, { n: v.bedrooms }), fill(COPY.value_size, { n: v.size_m2 }), price, PET_TEXT[v.pet_policy], ...v.feat];
-  return `${v.id}: ${facts.join(', ')}. ${COPY.info_rest}`;
+  // No field answers it outright: the question is named, so the facts read as what the listing does say about it.
+  const q = question.replace(/\s+/g, ' ').trim();
+  const about = q ? ` — ${fill(COPY.info_about, { q: q.length > 80 ? `${q.slice(0, 80)}…` : q })}` : '';
+  return `${v.id}${about}: ${facts.join(', ')}. ${COPY.info_rest}`;
 }

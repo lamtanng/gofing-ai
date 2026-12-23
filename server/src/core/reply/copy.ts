@@ -59,6 +59,8 @@ export const COPY = {
   status_wait_book: 'Lịch xem {id} lúc {slot} chưa đặt: thẻ còn chờ bạn bấm Xác nhận.',
   status_wait_message: 'Tin nhắn cho chủ nhà căn {id} chưa gửi: thẻ còn chờ bạn bấm Xác nhận.',
   status_none: 'Bạn chưa có lịch xem hay tin nhắn nào. Chọn một căn và nói ngày muốn xem, mình sẽ chuẩn bị thẻ để bạn xác nhận.',
+  /** the same, followed by the listings that still match */
+  status_nothing: 'Bạn chưa có lịch xem hay tin nhắn nào.',
   select_missing: 'Không tìm thấy căn đó trong danh sách vừa hiện.',
   new_found: 'Có {n} căn mới kể từ lần tìm trước.',
   new_none: 'Chưa có căn mới kể từ lần tìm trước.',
@@ -121,6 +123,8 @@ export const COPY = {
   info_list_shown: 'đang hiện',
   info_list_asked: 'bạn hỏi',
   info_rest: 'Thông tin khác tin đăng không ghi rõ, bạn xem mô tả trên thẻ hoặc hỏi chủ nhà.',
+  /** names the question the facts answer, when no field answers it outright */
+  info_about: 'về "{q}"',
 
   // --- quick-reply option labels ---
   opt_still_right: 'Vẫn đúng',

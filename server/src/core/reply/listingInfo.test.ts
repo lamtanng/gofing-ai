@@ -46,3 +46,10 @@ test('a question the listing fields cannot answer has no list answer', () => {
   expect(listAnswer([view({ id: 'A1' }), view({ id: 'A2' })], 'căn nào ổn hơn')).toBeNull();
   expect(listAnswer([view()], 'căn nào cho nuôi mèo')).toBeNull(); // one listing: answered as one listing
 });
+test('a question the fields cannot answer is named in the reply, so the facts read as an answer to it', () => {
+  const s = listingAnswer(view(), 'có hồ bơi không');
+  expect(s).toMatch(/^X1 — về "có hồ bơi không": /); expect(s).toContain('2 phòng ngủ'); expect(s).toMatch(/không ghi rõ/);
+  // a long message is cut, and no question at all is not quoted
+  expect(listingAnswer(view(), `căn này ${'rất '.repeat(40)}thế nào`)).toMatch(/^X1 — về ".{1,80}…": /);
+  expect(listingAnswer(view(), '  ')).toMatch(/^X1: 2 phòng ngủ/);
+});
