@@ -3,7 +3,8 @@
  *
  *   LLM_BASE_URL=http://localhost:20128/v1 LLM_MODEL=<model> LLM_API_KEY=… node --import tsx scripts/journeys/run.ts [ids…]
  *
- * Env: DISABLED_STEPS (compare a code step with the model alone, see server/src/app/orchestrator/steps.ts), CONCURRENCY (default 6), OUT (default .superpowers/journeys), MOCK=1 to run without a model.
+ * Env: DISABLED_STEPS (compare a code step with the model alone, see server/src/app/orchestrator/steps.ts), CONCURRENCY (default 6; 1 with a real model, so no call waits behind another journey past the app's own step deadline), OUT (default .superpowers/journeys), MOCK=1 to run without a model,
+ * GAP_MS (least time between two model calls, default 4500 ≈ 13 calls a minute; 0 = none), RATE_WAIT_MS (first wait after a rate refusal, default 15000).
  * Every transcript also shows what the model was sent and what it answered ("⇢" / "⇠"), so a wrong reply can be traced to
  * the model's reading or to the code after it. Each journey has its own in-memory app. The key is read from the environment, given to the app through its settings
  * endpoint exactly like a judge would, and never written anywhere.
@@ -13,12 +14,17 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../server/src/app';
 import { parseDisabledSteps } from '../../server/src/app/orchestrator/steps';
+import { pacedFetch } from '../lib/pacedFetch';
 import { JOURNEYS, type Expect, type Journey, type Step } from './scenarios';
 
 const { LLM_BASE_URL = '', LLM_MODEL = '', LLM_API_KEY = '', MOCK } = process.env;
 const OUT = process.env.OUT ?? '.superpowers/journeys';
 const seed = JSON.parse(readFileSync(new URL('../../data/sample.json', import.meta.url), 'utf8'));
 const disabledSteps = parseDisabledSteps(process.env.DISABLED_STEPS);
+/** With a real model, calls are spaced out and a rate refusal is waited out (see scripts/lib/pacedFetch.ts). */
+const GAP_MS = MOCK ? 0 : Number(process.env.GAP_MS ?? 4500);
+const paced = pacedFetch((...a) => fetch(...a), { gapMs: GAP_MS, waitMs: Number(process.env.RATE_WAIT_MS ?? 15_000),
+  onWait: (ms, n) => console.log(`  … bị giới hạn gọi, chờ ${Math.round(ms / 1000)}s rồi gửi lại (lần ${n})`) });
 const FULL_PHONE = /(?<!\d)(?:0|\+?84)[\s.-]?(?:\d[\s.-]?){8}\d(?!\d)/;
 /** Ids and timestamps are long digit runs too: drop them before looking for phone numbers. */
 const noIds = (s: string) => s.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '').replace(/\d{4}-\d\d-\d\dT[\d:.+Z-]+/g, '');
@@ -44,7 +50,7 @@ async function play(j: Journey): Promise<Result> {
   // Records what is sent to the provider, to check nothing private leaves the app, and what comes back, for the transcript.
   const spyFetch = (async (u: any, init: any) => {
     const sent = String(init?.body ?? ''); outgoing.push(sent);
-    const r = await fetch(u, init);
+    const r = await paced(u, init);
     exchanges.push({ sent, got: await r.clone().text().catch(() => '') });
     return r;
   }) as typeof fetch;
@@ -207,7 +213,7 @@ const want = process.argv.slice(2);
 const todo = JOURNEYS.filter((j) => !want.length || want.some((w) => j.id.startsWith(w)));
 mkdirSync(OUT, { recursive: true });
 const results: Result[] = []; const queue = [...todo];
-await Promise.all(Array.from({ length: Number(process.env.CONCURRENCY ?? 6) }, async () => {
+await Promise.all(Array.from({ length: Number(process.env.CONCURRENCY ?? (GAP_MS ? 1 : 6)) }, async () => {
   for (let j = queue.shift(); j; j = queue.shift()) {
     const r = await play(j).catch((e): Result => ({ id: j!.id, group: j!.group, who: j!.who, turns: 0, fails: [{ step: 0, kind: 'rule', msg: `crash: ${(e as Error).message}` }], calls: 0, input: 0, output: 0, errors: 0, ms: 0, transcript: '' }));
     results.push(r); writeFileSync(join(OUT, `${r.id}.md`), r.transcript);
@@ -218,3 +224,4 @@ results.sort((a, b) => a.id.localeCompare(b.id));
 writeFileSync(join(OUT, 'results.json'), JSON.stringify({ model: MOCK ? 'mock' : LLM_MODEL, results: results.map(({ transcript: _t, ...r }) => r) }, null, 1));
 const sum = (f: (r: Result) => number) => results.reduce((a, r) => a + f(r), 0);
 console.log(`\n${results.filter((r) => !r.fails.length).length}/${results.length} hành trình đạt; ${sum((r) => r.turns)} lượt; ${sum((r) => r.fails.filter((f) => f.kind === 'gate').length)} lỗi cổng loại, ${sum((r) => r.fails.filter((f) => f.kind === 'rule').length)} lỗi luật chung, ${sum((r) => r.fails.filter((f) => f.kind === 'expect').length)} kỳ vọng trượt; ${sum((r) => r.calls)} lần gọi model, ${sum((r) => r.input)}/${sum((r) => r.output)} token`);
+if (!MOCK) console.log(`${sum((r) => r.errors)} lần gọi model lỗi, ${paced.waits()} lần phải chờ vì giới hạn gọi.${sum((r) => r.errors) ? ' Lượt có lỗi gọi model đã chạy bằng bộ luật: hành trình có "lỗi" ở trên chưa phản ánh model.' : ''}`);
