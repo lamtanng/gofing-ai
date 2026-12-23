@@ -60,3 +60,14 @@ test('a failed model call shows its error code', async () => {
   renderWithApi(<PlanLog />, api);
   expect(await screen.findByText(/lỗi http_503/)).toBeTruthy();
 });
+
+test('the plan opens with its total against the budget, and each step says what it waits for', async () => {
+  const p = plan('done');
+  p.total_budget = { ...p.total_budget, input_tokens: 240, output_tokens: 60 };
+  p.subtasks[1] = { ...p.subtasks[1]!, depends_on: ['S1'] };
+  renderWithApi(<PlanLog />, mockApi({ getLog: () => ({ latest_plan_id: 'PL-1', calls: [] }), getPlan: () => p }));
+  expect(await screen.findByText('50 / 300 token')).toBeTruthy();
+  expect(screen.getByText('1 / 2 bước xong')).toBeTruthy();
+  expect(screen.getByRole('row', { name: /Mục tiêu S2/ }).textContent).toContain('sau S1');
+  expect(screen.queryByRole('progressbar', { name: 'S2' })).toBeNull(); // a code step has no token budget
+});
