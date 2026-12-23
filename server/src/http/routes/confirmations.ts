@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ExecuteFailure, ExecuteResponse } from '@gofind/shared/contracts';
 import type { FastifyInstance } from 'fastify';
 import { scrubPii } from '../../core/privacy/pii';
-import { availableSlots } from '../../core/search/slots';
+import { availableSlots, isForRent } from '../../core/search/slots';
 import type { Ctx } from '../context';
 
 const EditBody = z.object({ slot: z.string().max(40).optional(), note: z.string().max(300).optional(), text: z.string().max(1000).optional() }).strict();
@@ -18,8 +18,10 @@ export function confirmationRoutes(app: FastifyInstance, c: Ctx) {
     if (!card) return reply.code(404).send({ ok: false, reason: 'not_found' });
     if (patch.slot !== undefined) {
       const l = card.action === 'book_viewing' ? c.svc.byId(card.params.listing_id) : undefined;
+      if (l && !isForRent(l)) throw bad('listing_unavailable');
       if (!l || !availableSlots(l, null, c.clock.now(), c.commits.bookedKeys()).includes(patch.slot)) throw bad('slot_unavailable');
     }
+    if (patch.text !== undefined && !patch.text.trim()) throw bad('text_empty');
     const clean = {
       ...patch,
       ...(patch.text !== undefined && { text: scrubPii(patch.text).text }),
