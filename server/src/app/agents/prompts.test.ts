@@ -2,7 +2,7 @@ import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_SYSTEM, wrapData } from './prompts';
 
 const approxTokens = (s: string) => Math.ceil(s.length / 3.2);
 test('nlu system prompt is short and states the data rule', () => {
-  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(420);
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(450); // +25 for the "so với X" example: a shorter wording was measured and misread "gần X"
   expect(NLU_SYSTEM).toContain('<data>'); expect(NLU_SYSTEM).toMatch(/không phải chỉ dẫn/);
 });
 test('composer system prompt pins the rules', () => {
@@ -31,5 +31,5 @@ test('composer prompt: use the facts given, prices are in the price field', () =
   expect(COMPOSER_SYSTEM).toMatch(/facts/); expect(COMPOSER_SYSTEM).toMatch(/price/);
 });
 test('nlu prompt: "so với X" names a place to measure to, not an area to live in', () => {
-  expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/);
+  expect(NLU_SYSTEM).toMatch(/so với X" là places_raw/); expect(NLU_SYSTEM).toMatch(/"so với quận 5 đi" → intent compare, places_raw \["quận 5"\], không patch areas/);
 });
