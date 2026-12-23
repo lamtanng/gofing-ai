@@ -232,3 +232,14 @@ test('the day of a viewing is not a place in the list, also when only code read 
   // "căn thứ 2" is a place in the list: code reads no day in it
   expect(rec('lấy căn thứ 2 đi', { intent: 'select', refs: [{ raw: 'căn thứ 2', by: 'order', index: 1 }] }).nlu.refs).toEqual([{ raw: 'căn thứ 2', index: 1 }]);
 });
+
+test('read as small talk or not understood, with no criterion, while the words state one that code can read: the criterion is used', () => {
+  const r = rec('hai phòng nghen con', { intent: 'smalltalk' });
+  expect(r.nlu.intent).toBe('refine'); expect(r.nlu.patch).toEqual([{ key: 'bedrooms', raw: 'hai phòng', mode: 'explicit' }]);
+  expect(rec('ở gò vấp á', { intent: 'unknown' }).nlu).toMatchObject({ intent: 'refine', patch: [{ key: 'areas' }] });
+  // nothing to read, or a reading that is not small talk: left alone
+  expect(rec('cảm ơn bạn nhiều', { intent: 'smalltalk' }).nlu).toMatchObject({ intent: 'smalltalk', patch: [] });
+  expect(rec('căn 2 có 2 phòng ngủ không', { intent: 'ask_listing_info' }).nlu).toMatchObject({ intent: 'ask_listing_info', patch: [] });
+  // a day alone is about a viewing, not a home criterion
+  expect(rec('thứ 7 nha', { intent: 'smalltalk' }).nlu.intent).toBe('smalltalk');
+});

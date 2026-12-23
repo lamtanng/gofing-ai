@@ -169,6 +169,10 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
 
   let intent: NluOutput['intent'] = slots ? 'ask_slots' : nlu.intent;
   if (asksForNew(text) && patch.every((p) => p.key.startsWith('viewing_'))) { intent = 'new_listings'; goals = []; patch = []; }
+  // Read as small talk or not understood, with no criterion, while the words state a home criterion code can read
+  // ("hai phòng nghen con"): that criterion is what the message says.
+  const stated = code.patch.filter((p) => !p.key.startsWith('viewing_'));
+  if ((intent === 'smalltalk' || intent === 'unknown') && stated.length && !refs.length && patch.every((p) => p.key.startsWith('viewing_'))) { intent = 'refine'; patch = [...patch, ...stated]; }
 
   const { exclude_areas: _model, ...rest } = nlu;
   return {
