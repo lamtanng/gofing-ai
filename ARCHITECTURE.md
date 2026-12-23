@@ -55,6 +55,81 @@ Không có multi-agent. Chữ "agent" trong nhật ký là tên module (`nlu`, `
 
 ## 2. Kiến trúc tổng thể và bản đồ module
 
+**Các tầng, từ lúc user nhập câu tới lúc có câu trả lời.** Ô viền đậm là hai chỗ duy nhất gọi model; mọi ô còn lại là code.
+
+```mermaid
+flowchart TB
+  subgraph L1["1. Giao diện: web/src (React)"]
+    CHAT["Tab Chat<br/>ô nhập câu, nút trả lời nhanh,<br/>thẻ căn, thẻ xác nhận"]
+    SIDE["Tab Brief, Kế hoạch và Log, Cài đặt<br/>thanh công cụ giám khảo"]
+  end
+  subgraph L2["2. API: server/src/http (Fastify)"]
+    ROUTES["routes: chat, confirmations,<br/>brief, log, settings, admin"]
+  end
+  subgraph L3["3. Điều phối một lượt: app/orchestrator/turn.ts (code)"]
+    S1["Che dữ liệu cá nhân<br/>scrubPii"]
+    S2["Chặn tài chính, đường tắt 0 token<br/>detectFinancial, fastPath"]
+    S3["Đọc câu<br/>runNlu"]
+    S4["Kiểm dữ kiện, đổi cụm gốc thành giá trị<br/>reconcile, normalizePatch"]
+    S5["Cập nhật trí nhớ<br/>Brief state machine (applyPatch)"]
+    S6["Thực hiện việc cần làm<br/>1 goal: chạy thẳng<br/>từ 2 goal: buildPlan, validatePlan, runPlan"]
+    S7["Chọn tối đa 1 câu hỏi<br/>detectAmbiguities, pickQuestion"]
+    S8["Dựng câu trả lời từ mẫu<br/>renderBlocks, COPY"]
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8
+  end
+  subgraph L4["4. Tầng model: app/agents, infra/llm"]
+    NLU["nlu: gắn nhãn cho câu<br/>intent, goals, patch, refs, topic"]
+    COMP["composer: viết đoạn so sánh<br/>và tin nhắn nháp"]
+    CACHE["createCachedLlm<br/>cache trong RAM"]
+    LLMC["llm.call<br/>đo token, ghi llm_calls"]
+    NLU --> CACHE
+    COMP --> CACHE
+    CACHE --> LLMC
+  end
+  PROV[("Provider OpenAI-compatible<br/>baseUrl user nhập")]
+  MOCK["mockResponder<br/>khi chưa có key"]
+  subgraph L5["5. Công cụ và cổng an toàn: app/tools, infra/gate, infra/listings"]
+    TOOLS["createTools<br/>tìm, lọc, xếp hạng, slot, quãng đường"]
+    VIEW["listingService.toView<br/>nơi duy nhất che SĐT"]
+    GATE["actionGate<br/>thẻ xác nhận, token dùng 1 lần"]
+  end
+  subgraph L6["6. Dữ liệu: infra/repos, SQLite"]
+    REPOS["repos<br/>mỗi bảng một repo sở hữu"]
+    DB[("SQLite<br/>node:sqlite")]
+    REPOS --> DB
+  end
+
+  CHAT -->|"POST /api/chat"| ROUTES
+  SIDE --> ROUTES
+  ROUTES --> S1
+  S3 -->|"khối data: Brief tóm tắt, màn hình đang có gì,<br/>câu đã che PII. Nhận lại JSON nhãn"| NLU
+  S6 -->|"chỉ khi cần văn: thẻ căn rút gọn,<br/>không có mô tả và SĐT"| COMP
+  LLMC -->|"fetch"| PROV
+  LLMC --> MOCK
+  LLMC --> REPOS
+  S5 --> REPOS
+  S6 --> TOOLS
+  TOOLS --> VIEW
+  TOOLS --> GATE
+  VIEW --> REPOS
+  GATE --> REPOS
+  ROUTES -->|"user bấm Xác nhận"| GATE
+  S8 -.->|"blocks: text, listings, comparison,<br/>question, confirmation, plan"| CHAT
+
+  classDef model stroke-width:3px,font-weight:bold
+  class NLU,COMP model
+```
+
+Cách đọc sơ đồ:
+
+- **Model chỉ gắn nhãn và viết văn.** `nlu` trả JSON nhãn cho câu của user; `composer` viết đoạn so sánh và tin nhắn nháp. Model không chọn căn, không tính tiền hay ngày, không thực thi hành động nào.
+- **Code quyết định mọi dữ kiện.** Tầng 3 kiểm lại JSON của model (`reconcile`, `normalizePatch`) rồi mới ghi vào Brief và chạy công cụ.
+- **Model lỗi thì lượt vẫn chạy.** Provider lỗi hoặc JSON hỏng sau 1 lần retry thì tầng 3 đọc câu bằng `ruleParse` (code, 0 token).
+- **Ba điểm chặn nằm ở một chỗ duy nhất:** `toView` (che SĐT), `llm.call` (đo và ghi mọi lần gọi), `actionGate` (hành động cam kết chỉ chạy sau khi user bấm Xác nhận). Chi tiết ở [mục 10](#10-ba-điểm-chặn-an-toàn-và-chống-chèn-chỉ-dẫn).
+- **Kiểu dữ liệu đi qua ranh giới các tầng** chỉ định nghĩa ở `shared/src/contracts`.
+
+**Bản đồ module** (cùng nội dung, chi tiết tới từng file):
+
 ```mermaid
 flowchart LR
   UI["React SPA<br/>web"] -->|REST JSON| API["Fastify API<br/>server/src/http"]
