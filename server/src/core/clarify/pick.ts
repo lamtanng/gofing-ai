@@ -72,6 +72,16 @@ function conflictQuestion(key: string, data: OptionSource): Pick<Question, 'text
   return { text, options: [{ label: oldV, value: 'old' }, { label: newV, value: 'new' }] };
 }
 
+/** Several conflicts from one message: one question, one answer for all (keep old / use new). */
+function conflictsQuestion(keys: string[], data: OptionSource): Question {
+  const changes = keys.map((k) => {
+    const c = data.brief[k as BriefKey];
+    return `${lowerFirst(CRITERION_LABEL[k as BriefKey] ?? k)} ${valueText(k, c?.value, data)} → ${valueText(k, c?.pending_conflict?.value, data)}`;
+  }).join('; ').replace(/\?/g, '');
+  return { id: 'conflict:*', kind: 'conflict', text: fill(COPY.conflict_many, { changes }),
+    options: [{ label: COPY.opt_keep_old, value: 'old' }, { label: COPY.opt_use_new, value: 'new' }] };
+}
+
 function missingQuestion(key: string, data: OptionSource): Pick<Question, 'text' | 'options'> {
   switch (key) {
     case 'areas': return { text: COPY.missing_areas, options: uniq(data.areasWithListings).map((a) => ({ label: a, value: a })) };
@@ -139,6 +149,7 @@ export function pickQuestion(as: Ambiguity[], data: OptionSource): Question | nu
   if (!as.length) return null;
   const top = Math.min(...as.map((a) => RANK.get(a.kind) ?? Infinity));
   const group = as.filter((a) => (RANK.get(a.kind) ?? Infinity) === top);
+  if (top === RANK.get('conflict') && group.length > 1) return conflictsQuestion(group.map((a) => a.key ?? ''), data);
   let best = group[0];
   if (data.prune && group.length > 1) {
     let bestScore = -Infinity;

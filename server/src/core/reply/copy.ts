@@ -7,6 +7,10 @@ import type { BriefKey } from '@gofind/shared/contracts';
 export const COPY = {
   // --- clarify questions (Task 11, spec §6) ---
   conflict_budget: 'Trước đó bạn chốt ngân sách tối đa {old}, giờ là {new}. Dùng mức nào?',
+  conflict_many: 'Tiêu chí mới khác tiêu chí bạn đã chốt: {changes}. Dùng tiêu chí mới cho tất cả?',
+  conflict_hold: 'Mình chờ bạn chọn tiêu chí rồi mới tìm và chuẩn bị tiếp.',
+  opt_keep_old: 'Giữ tiêu chí cũ',
+  opt_use_new: 'Dùng tiêu chí mới',
   conflict_generic: 'Trước đó bạn chốt {label} là {old}, giờ là {new}. Dùng giá trị nào?',
   missing_areas: 'Bạn muốn thuê ở khu vực nào?',
   missing_budget: 'Ngân sách tối đa của bạn khoảng bao nhiêu?',
@@ -29,6 +33,7 @@ export const COPY = {
   composer_greeting: 'Chào {name},',
   composer_greeting_default: 'anh/chị',
   composer_intro: 'em thấy tin {id} và muốn hẹn xem nhà lúc {{slot}}.',
+  composer_intro_noslot: 'em thấy tin {id} và quan tâm căn này.',
   composer_ask_lead: 'Cho em hỏi thêm:',
   composer_thanks: 'Cảm ơn anh/chị!',
   composer_distance: 'cách mốc {km} km',

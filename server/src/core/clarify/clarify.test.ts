@@ -152,3 +152,16 @@ test('prune ties keep detection order', () => {
   const q = pickQuestion([{ kind: 'missing_required', key: 'bedrooms' }, { kind: 'missing_required', key: 'areas' }], { ...src, prune: () => 3 })!;
   expect(q.key).toBe('bedrooms');
 });
+
+test('several conflicts in one message become ONE combined question (keep old / use new for all)', () => {
+  const brief: Brief = {
+    areas: crit('areas', ['Bình Thạnh'], { pending_conflict: { value: ['Gò Vấp'], raw: 'Gò Vấp', at: AT } }),
+    budget_max_vnd: crit('budget_max_vnd', 12e6, { pending_conflict: { value: 10e6, raw: 'dưới 10 triệu', at: AT } }),
+  };
+  const a = detectAmbiguities({ brief, required: REQUIRED_FOR_SEARCH, unresolvedRefs: [], lastResultsCount: 0, vague: [], intentUnknown: false });
+  const q = pickQuestion(a, { ...src, brief })!;
+  expect(q).toMatchObject({ id: 'conflict:*', kind: 'conflict' }); expect(q.key).toBeUndefined();
+  expect(q.text).toContain('Bình Thạnh'); expect(q.text).toContain('Gò Vấp'); expect(q.text).toContain('12 triệu'); expect(q.text).toContain('10 triệu');
+  expect(q.text.split('?')).toHaveLength(2);
+  expect(q.options.map((o) => o.value)).toEqual(['old', 'new']);
+});
