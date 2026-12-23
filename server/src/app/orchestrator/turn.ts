@@ -12,6 +12,7 @@ import { detectAmbiguities, REQUIRED_FOR_SEARCH } from '../../core/clarify/detec
 import { pickQuestion, relaxQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
 import { normalizeArea } from '../../core/geo/area';
 import { detectFinancial, fastPath } from '../../core/nlu/fastpath';
+import { reconcile } from '../../core/nlu/reconcile';
 import { normalizePatch, type Vague } from '../../core/nlu/normalizePatch';
 import { buildPlan } from '../../core/planner/build';
 import { validatePlan } from '../../core/planner/validate';
@@ -25,7 +26,7 @@ import { rankCandidates, type Ranked } from '../../core/search/rank';
 import { availableSlots } from '../../core/search/slots';
 import { applyChanges, suggestChanges, type Change } from '../../core/search/suggest';
 import { createCachedLlm } from '../agents/cachedLlm';
-import { runComposer, templateComposer, toComposerCard } from '../agents/composer';
+import { runComposer, templateComposer, composerFacts, toComposerCard } from '../agents/composer';
 import { runNlu } from '../agents/nlu';
 import type { LlmLike } from '../agents/types';
 import { createBudget, type Pressure } from '../executor/budget';
@@ -69,6 +70,8 @@ type Turn = {
   focus?: string | null; question?: Question | null; /** places the user named that have no data */ noPlace: string[]; cardCreated: boolean; searched: boolean;
   /** Goals put on hold while the user resolves a conflict; stored with the pending question. */
   resume?: string[];
+  /** the listing the message names by its id */
+  named?: string;
 };
 
 /**
@@ -184,7 +187,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
   }
 
   async function compose(t: Turn, top: ListingView[], best: ListingView, pressure: Pressure, subtask_id: string | undefined, slot: boolean) {
-    const input = { top: top.map(toComposerCard), best: best.id, owner_name: best.contact.name, ask: askItems(t, best), ...(!slot && { slot: false }) };
+    const facts = composerFacts(top);
+    const input = { top: top.map(toComposerCard), best: best.id, owner_name: best.contact.name, ask: askItems(t, best), ...(!slot && { slot: false }),
+      ...(facts && Object.keys(facts).length > 0 && { facts }) };
     if (pressure === 'exhausted') return { output: templateComposer(input), source: 'template' as const, call_ids: [] as string[], degraded: true };
     const r = await runComposer(llm, input, { compact: pressure === 'compact', subtask_id });
     const failed = d.telemetry.calls().some((c) => r.call_ids.includes(c.call_id) && c.status === 'error');
@@ -366,7 +371,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     else t.out.text = fresh.length ? fill(COPY.new_found, { n: fresh.length }) : unseen.length ? fill(COPY.new_none_unseen, { n: unseen.length }) : COPY.new_none;
   }
 
-  async function planFlow(t: Turn, plan: Plan, nlu: NluOutput, nluTokens: number) {
+  /** `about`: the listing this message is about (named, numbered or in focus), used when the plan does not search. */
+  async function planFlow(t: Turn, plan: Plan, nlu: NluOutput, nluTokens: number, about?: string) {
     if (!validatePlan(plan).ok) { searchFlow(t); return; }
     plans.save(plan, t.session.id, t.now.toISOString());
     t.out.plan_id = plan.plan_id;
@@ -395,8 +401,13 @@ export function createOrchestrator(d: OrchestratorDeps) {
           case 'slots': return { output: Object.fromEntries(st.top.map((v) => [v.id, slotsOf(v.id, date)])) };
           case 'decide': {
             const pool = st.top.length ? st.top : t.session.last_results.map((id) => d.svc.byId(id)).filter(Boolean).map((l) => d.svc.toView(l!, t.viewer));
+            const view = (id: string) => { const l = d.svc.byId(id); return l ? d.svc.toView(l, t.viewer) : undefined; };
+            const id = /^id:(.+)$/.exec(target)?.[1];
             const ref = /^ref:(\d+)$/.exec(target);
-            st.best = ref ? pool[Number(ref[1]) - 1] : pool[0];
+            // Searched in this plan: the target is read against the new list. Otherwise it is the listing the message is
+            // about; "the best one" only when the user says so. Never a guess: no target means asking which.
+            st.best = id ? view(id) : st.s ? (ref ? pool[Number(ref[1]) - 1] : pool[0])
+              : about ? view(about) : /\btot nhat\b/.test(fold(t.text)) || pool.length === 1 ? pool[0] : undefined;
             if (!st.best) return { output: null, replan: { trigger: 'no_target' } };
             t.focus = st.best.id;
             if (!date) return { output: null, replan: { trigger: 'missing_date' } };
@@ -440,8 +451,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
     }
     const r = await runPlan(plan, handlers, { budget, onUpdate: (s: Subtask) => plans.updateSubtask(plan.plan_id, s) });
     if (r.replan?.question) t.question = r.replan.question as Question;
+    const trigger = r.replan?.trigger;
     if (st.s && !st.s.ranked.length) { noResults(t); t.resume = goals; }
-    else if (!t.out.text) t.out.text = t.out.listings?.length ? fill(COPY.result_found, { n: st.s?.ranked.length ?? 0 }) : COPY.result_none;
+    else if (trigger === 'no_target') askWhich(t);
+    else if (!st.s && st.best && !t.question && (trigger === 'missing_date' || trigger === 'time_unavailable')) askViewing(t, st.best.id, trigger === 'missing_date' ? 'viewing_date' : 'viewing_time');
+    else if (!t.out.text) t.out.text = t.out.listings?.length ? fill(COPY.result_found, { n: st.s?.ranked.length ?? 0 }) : st.best ? fill(COPY.select_done, { id: st.best.id }) : COPY.result_none;
   }
 
   // ---------- quick replies ----------
@@ -515,29 +529,40 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const missingForSearch = detectAmbiguities({ brief: t.brief, required: REQUIRED_FOR_SEARCH, unresolvedRefs: [], lastResultsCount: 0, vague: [], intentUnknown: false })
       .some((a) => a.kind === 'missing_required');
     const nluTokens = d.telemetry.calls().filter((c) => nluIds.includes(c.call_id)).reduce((a, c) => a + c.input_tokens + c.output_tokens, 0);
-    const plan = missingForSearch ? null : buildPlan({ task_id, goals: nlu.goals, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
     const results = session.last_results;
     const refIdx = nlu.refs.find((r) => r.index !== undefined && results[r.index])?.index;
-    const goals = nlu.goals.length ? nlu.goals : [GOAL_OF[nlu.intent] ?? ''];
-    const g = new Set(goals.map((x) => x.split(':')[0]));
     const { intent } = nlu;
-    // The one listing this message is about: named, else in focus, else the only one shown. Never a guess.
+    // The one listing this message is about: named by id or by its place in the list, else in focus, else the only one shown. Never a guess.
     const focus = focusOf(t) ?? (results.length === 1 ? results[0] : undefined);
-    const target = refIdx !== undefined ? results[refIdx] : t.unresolvedRefs.length ? undefined : focus;
-    const viewingOnly = changed.length > 0 && changed.every((k) => k.startsWith('viewing_'));
+    const target = t.named ?? (refIdx !== undefined ? results[refIdx] : t.unresolvedRefs.length ? undefined : focus);
+    const homeChanged = changed.some((k) => !k.startsWith('viewing_'));
+    // A listing pointed at on the current list is acted on as it is: searching again would only re-rank under the user's finger.
+    const onList = (!!t.named || refIdx !== undefined) && !homeChanged;
+    const viewingOnly = changed.length > 0 && !homeChanged;
+    // Likewise a message that only sets the viewing day, with a list on screen and no word about searching.
+    const sameList = onList || (viewingOnly && results.length > 0 && !/\b(?:tim|kiem|loc|search)\b/.test(fold(t.text)));
+    const stated = sameList ? nlu.goals.filter((x) => !/^(?:search|rank)(?::|$)/.test(x)) : nlu.goals;
+    const plan = missingForSearch ? null : buildPlan({ task_id, goals: stated, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
+    const goals = stated.length ? stated : [GOAL_OF[intent] ?? ''];
+    const g = new Set(goals.map((x) => x.split(':')[0]));
+    const best = /\btot nhat\b/.test(fold(t.text)) ? results[0] : undefined;
     const answersViewing = viewingOnly && !!session.focus_listing_id && !!(session.pending_question as Question | null)?.key?.startsWith('viewing_');
+    const acts = g.has('compare') || g.has('draft_message') || g.has('book') || intent === 'select' || intent === 'ask_listing_info' || t.unresolvedRefs.length > 0 || onList;
 
-    if (plan) await planFlow(t, plan, nlu, nluTokens);
+    if (intent === 'new_listings') newListingsFlow(t); // before any search goal the model may have added
+    else if (plan) await planFlow(t, plan, nlu, nluTokens, target);
     else if (answersViewing) selectFlow(t, target ?? session.focus_listing_id!);
-    else if (g.has('search') || g.has('distance') || intent === 'search' || intent === 'refine' || (changed.length && !(viewingOnly && g.has('book')))) {
+    else if (viewingOnly && !g.has('compare') && !g.has('draft_message') && intent !== 'ask_listing_info') {
+      // Only the viewing day or time was stated: that is about a viewing. Searching again would just repeat the list.
+      if (target ?? best) selectFlow(t, target ?? best); else if (results.length) askWhich(t); else needList(t, missingForSearch);
+    } else if (!onList && (g.has('search') || g.has('distance') || intent === 'search' || intent === 'refine' || homeChanged)) {
       const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
       searchFlow(t, n, missingForSearch);
-    } else if (intent === 'new_listings') newListingsFlow(t);
+    }
     else if (intent === 'smalltalk') t.out.text = COPY.smalltalk;
-    else if (intent === 'edit_brief') t.out.text = briefText(t);
-    else if (g.has('compare') || g.has('draft_message') || g.has('book') || intent === 'select' || intent === 'ask_listing_info' || t.unresolvedRefs.length) {
-      const best = /\btot nhat\b/.test(fold(t.text)) ? results[0] : undefined;
-      if (!results.length) needList(t, missingForSearch);
+    else if (intent === 'edit_brief' && !acts) t.out.text = briefText(t);
+    else if (acts) {
+      if (!results.length && !t.named) needList(t, missingForSearch);
       else if (g.has('compare')) {
         if (results.length >= 2) await compareFlow(t, nlu.refs.map((r) => r.index ?? -1)); else t.out.text = fill(COPY.need_two, { n: results.length });
       } else if (g.has('draft_message') && !t.unresolvedRefs.length) draftFlow(t, target ?? results[0]);
@@ -602,11 +627,27 @@ export function createOrchestrator(d: OrchestratorDeps) {
       else {
         const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1),
           ...(pending && { pending: { question: pending.text, options: pending.options.map((o) => o.label) } }) });
-        nlu = r.output; nluIds = r.call_ids;
+        // What the message states outright (which listing, which day, how many, what is ruled out) is read by code and wins.
+        const rec = reconcile(r.output, text, {
+          lastResults: session.last_results, listingIds: d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id), places: d.svc.places(),
+          booking: !!pending?.key?.startsWith('viewing_') || d.gate.listPending().some((c) => c.action === 'book_viewing'),
+        });
+        nlu = rec.nlu; nluIds = r.call_ids;
+        if (rec.named) t.named = rec.named;
       }
     }
 
-    const norm = nlu && normalizePatch(nlu, now, d.svc.places());
+    const read = nlu && normalizePatch(nlu, now, d.svc.places());
+    // A question about one listing ("căn 3 nuôi chó được không") is not a new wish: it changes no saved criterion.
+    const norm = read && nlu?.intent === 'ask_listing_info' ? { ...read, items: read.items.filter((i) => i.key.startsWith('viewing_')), vague: [], exclude: [] } : read;
+    // "trừ Quận 7": narrow what was chosen, or start from every district that has listings. Narrowing is the user's own
+    // refinement, so it is applied directly instead of raising the old/new question.
+    if (norm?.exclude.length && !norm.items.some((i) => i.key === 'areas')) {
+      const current = valueOf(t.brief, 'areas');
+      const chosen = Array.isArray(current) && current.length ? (current as string[]) : null;
+      const left = (chosen ?? optionSource(t).areasWithListings).filter((a) => !norm.exclude.includes(normalizeArea(a) ?? a));
+      if (left.length && (!chosen || left.length < chosen.length)) norm.items.push({ key: 'areas', value: left, mode: 'explicit', source: 'quick_reply' });
+    }
     const chosen = nlu && norm ? chosenOption(t, nlu, pending, norm.items) : undefined;
     if (chosen) quick = { question_id: pending!.id, value: chosen.value };
 
@@ -632,8 +673,13 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const saved = (key: BriefKey) => ['confirmed', 'stale'].includes(t.brief[key]?.status ?? '');
       const before = t.brief;
       const asked = askedKeys(t, pending);
+      // Picking some of the districts already chosen contradicts nothing: it is applied without the old/new question.
+      const narrows = (i: BriefPatchItem) => {
+        const old = valueOf(t.brief, 'areas');
+        return i.key === 'areas' && Array.isArray(i.value) && Array.isArray(old) && i.value.length > 0 && i.value.length < old.length && i.value.every((a) => old.includes(a));
+      };
       const items = norm.items.map((i) => (norm.guessed.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i))
-        .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
+        .map((i) => (i.mode === 'explicit' && (asked.includes(i.key) || narrows(i)) ? { ...i, source: 'quick_reply' as const } : i));
       const applied = applyPatch(t.brief, items, now);
       t.brief = applied.brief;
       t.vague = norm.vague;
@@ -647,7 +693,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
         const it = norm.items.find((i) => i.key === key);
         if (!it) continue;
         const shown = displayValue(key, it.value, it.raw, now);
-        assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : shown}`);
+        const said = key === 'areas' && norm.exclude.length ? fill(COPY.value_except, { value: shown, excluded: norm.exclude.join(', ') }) : shown;
+        assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : said}`);
       }
       t.noPlace = norm.noDataPlaces;
       for (const ref of nlu.refs) {

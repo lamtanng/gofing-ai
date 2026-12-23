@@ -104,6 +104,7 @@ export const COPY = {
   value_bedrooms: '{n} phòng ngủ',
   value_bedrooms_household: '{n} phòng ngủ (suy từ "{raw}")',
   value_guess: '{value} (suy từ "{raw}")',
+  value_except: '{value} (trừ {excluded})',
   value_budget_approx: '{value} (bạn nói khoảng {said}, mình nới thêm 10%)',
   value_size: '{n} m²',
   pet_cat: 'nuôi mèo',
