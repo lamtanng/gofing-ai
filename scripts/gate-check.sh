@@ -21,6 +21,8 @@ for u in session listings brief log log/export audit settings/llm; do j "$BASE/a
 docker compose logs app > "$OUT/container.log" 2>&1
 docker compose exec -T app sh -c 'cat /app/var/gofind.db /app/var/gofind.db-wal 2>/dev/null' > "$OUT/db.bin"
 
+# Evidence must exist, otherwise a missing container would read as a pass.
+for f in container.log db.bin chat.json; do [ -s "$OUT/$f" ] || { echo "FAIL: could not collect $f (is the compose project running? set COMPOSE_PROJECT_NAME)"; fail=1; }; done
 if grep -rlaF "$KEY" "$OUT" ; then echo "FAIL: key found in the files above"; fail=1; else echo "OK: key not in responses, logs or DB"; fi
 if grep -lE '(^|[^0-9])0[0-9]{9}([^0-9]|$)' "$OUT"/*.json ; then echo "FAIL: full phone number in a guest response"; fail=1; else echo "OK: no full phone number in guest responses"; fi
 grep -q '"type":"confirmation"' "$OUT/chat.json" && echo "OK: sample task produced confirmation cards" || { echo "FAIL: no confirmation cards"; fail=1; }
