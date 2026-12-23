@@ -53,3 +53,24 @@ test('a question the fields cannot answer is named in the reply, so the facts re
   expect(listingAnswer(view(), `căn này ${'rất '.repeat(40)}thế nào`)).toMatch(/^X1 — về ".{1,80}…": /);
   expect(listingAnswer(view(), '  ')).toMatch(/^X1: 2 phòng ngủ/);
 });
+test('a question about reaching the owner: says where the number is and what the assistant can do, never a number', () => {
+  const masked = view({ contact: { owner_id: 'U1', name: 'Anh A', phone: '090****000', phone_masked: true } });
+  const s = listingAnswer(masked, 'xin sđt a này đi', 'contact');
+  expect(s).toMatch(/^X1: .*đã được che/); expect(s).toMatch(/đặt lịch xem/); expect(s).toMatch(/soạn tin/);
+  expect(s).not.toMatch(/\d{3}/); expect(s).not.toMatch(/phòng ngủ|triệu/); // not the general facts
+  // the owner of the listing is shown the number on the card: the reply must not say it is hidden
+  const own = listingAnswer(view(), 'số của mình đâu', 'contact');
+  expect(own).not.toMatch(/che/); expect(own).toMatch(/trên thẻ/); expect(own).not.toMatch(/\d{3}/);
+});
+test('the topic the model read answers when the words alone do not: pets and price', () => {
+  expect(listingAnswer(view(), 'cún nhà mình ở được k', 'pet')).toBe('X1: cho nuôi mèo.');
+  expect(listingAnswer(view(), 'nhiêu 1 tháng v', 'price')).toBe('X1: giá thuê 8,5 triệu/tháng.');
+  expect(listingAnswer(view({ labels: { ...view().labels, stale_price: true } }), 'nhiêu v', 'price')).toMatch(/8,5 triệu\/tháng \(giá có thể đã thay đổi\)/);
+  // a topic the fields cannot answer falls back to the general facts, as before
+  expect(listingAnswer(view(), 'hướng nhà thế nào', 'other')).toMatch(/về "hướng nhà thế nào"/);
+});
+test('the same question asked of several listings: the topic read by the model groups them by pets', () => {
+  const s = listAnswer([view(), view({ id: 'X2', pet_policy: 'none' })], 'cún ở được k mấy căn này', false, 'pet');
+  expect(s).toMatch(/cho nuôi mèo: X1/); expect(s).toMatch(/không nhận thú cưng: X2/);
+  expect(listAnswer([view(), view({ id: 'X2' })], 'xin số mấy căn này', false, 'contact')).toBeNull();
+});

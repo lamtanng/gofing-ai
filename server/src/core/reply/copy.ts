@@ -131,6 +131,9 @@ export const COPY = {
   info_rest: 'Thông tin khác tin đăng không ghi rõ, bạn xem mô tả trên thẻ hoặc hỏi chủ nhà.',
   /** names the question the facts answer, when no field answers it outright */
   info_about: 'về "{q}"',
+  info_price: 'giá thuê {price}',
+  info_contact_masked: 'số điện thoại của chủ nhà trên thẻ đã được che để bảo vệ thông tin, chỉ chủ tin thấy số đầy đủ. Bạn nhắn "đặt lịch xem" hoặc "soạn tin cho chủ nhà" để mình chuẩn bị giúp',
+  info_contact_shown: 'số điện thoại liên hệ hiển thị trên thẻ của căn này',
 
   // --- quick-reply option labels ---
   opt_still_right: 'Vẫn đúng',
