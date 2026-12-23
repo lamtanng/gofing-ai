@@ -66,7 +66,7 @@ const isUnread = (date: string | null | undefined, now: Date) => !date || !isVie
 /** Two viewings closer than this cannot both be made. */
 const CLASH_MS = 60 * 60e3;
 /** Intents that never answer the pending question, whatever number the model attached. */
-const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info', 'ask_status']);
+const NOT_AN_ANSWER = new Set<NluOutput['intent']>(['smalltalk', 'ask_listing_info', 'ask_status', 'ask_distance']);
 /** The question as stored with the session: goals on hold resume once it is answered. */
 type Pending = Question & { resume_goals?: string[] };
 const relaxChanges = (value: string): Change[] => JSON.parse(value.slice(value.indexOf('|') + 1)) as Change[];
@@ -93,6 +93,8 @@ type Turn = {
   replaced: Replaced[];
   /** a list was on screen and only the place changed: the reply states the distances */
   sayDistance?: boolean;
+  /** the day a question about free viewing slots asks about; never saved as the day wanted */
+  askedDay?: string;
 };
 
 /**
@@ -519,6 +521,24 @@ export function createOrchestrator(d: OrchestratorDeps) {
     bookListing(t, id, null, t.session.last_results);
   }
 
+  /**
+   * "CN còn lịch không?": the free slots of one listing, offered as options. A question books nothing, saves no day and
+   * leaves a waiting card alone; picking a slot is what moves the viewing.
+   */
+  function slotsFlow(t: Turn, id: string) {
+    const l = d.svc.byId(id);
+    if (!l) { t.out.text = COPY.select_missing; return; }
+    stillForRent(t, [id]);
+    t.focus = id;
+    t.out.listings = [viewOf(t, l)];
+    const day = t.askedDay;
+    const free = availableSlots(l, null, t.now, commits.bookedKeys()).filter((s) => !day || s.startsWith(day)).slice(0, 6);
+    if (free.length) {
+      t.out.text = fill(day ? COPY.slots_on_day : COPY.slots_free, { id, n: free.length, date: day ? dayLabel(day) : '' });
+      t.question = slotQuestion(COPY.pick_free_slot, free);
+    } else if (!day || !(t.question = noSlotQuestion(t, id, day, t.session.last_results))) t.out.text = fill(COPY.booking_no_slots, { id });
+  }
+
   /** Answer a question about one listing from its stored fields, 0 extra tokens. */
   function infoFlow(t: Turn, id: string, question: string) {
     const l = d.svc.byId(id);
@@ -810,8 +830,12 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const compared = one && nlu.refs.length < 2 ? [one] : several;
 
     // Measuring or comparing "these listings" with none on screen: say so; a list made up for it would be arbitrary.
-    const needsList = intent === 'compare' && !g.has('search') && !results.length && changed.every((k) => k === 'landmark');
+    const needsList = (intent === 'compare' || intent === 'ask_distance') && !g.has('search') && !results.length && changed.every((k) => k === 'landmark');
     if (intent === 'ask_status') statusFlow(t);
+    else if (intent === 'ask_slots') {
+      // Which days and hours are free is a fact of one listing: the one meant, or a question which.
+      if (target ?? best) slotsFlow(t, (target ?? best)!); else if (results.length) askWhich(t); else needList(t, missingForSearch);
+    }
     else if (needsList && firstUnmet(g.has('distance') ? 'distance' : 'compare', { list: 0 })) needList(t, missingForSearch);
     else if (intent === 'new_listings') newListingsFlow(t); // before any search goal the model may have added
     else if (aboutPlace) {
@@ -820,6 +844,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
       if (t.noPlace.length && !t.places.length) { /* nothing to add */ }
       else if (!distanceFlow(t, compared)) searchFlow(t);
       else if (g.has('compare') && (t.shown?.length ?? 0) >= 2 && placesOf(t).length === 1 && !t.noPlace.length) await compareFlow(t, [], t.shown);
+    }
+    else if (intent === 'ask_distance' && results.length > 0 && !t.places.length && !t.noPlace.length && !placeOf(t.brief)) {
+      // How far, with no place named now or before: ask where to, offering the places there is data for.
+      t.out.text = fill(COPY.distance_where, { places: d.svc.places().slice(0, 6).map((p) => p.name).join(', ') });
     }
     else if (plan) await planFlow(t, plan, nlu, nluTokens, target);
     else if (answersViewing) selectFlow(t, target ?? session.focus_listing_id!);
@@ -919,10 +947,16 @@ export function createOrchestrator(d: OrchestratorDeps) {
         const rec: ReturnType<typeof reconcile> = off('reconcile') ? { nlu: r.output } : reconcile(r.output, text, {
           lastResults: session.last_results, owners: session.last_results.flatMap((id) => { const l = d.svc.byId(id); return l ? [{ id, name: l.contact.name }] : []; }), listingIds: d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id), places: d.svc.places(),
           booking: !!pending?.key?.startsWith('viewing_') || d.gate.listPending().some((c) => c.action === 'book_viewing'),
+          askingWhen: !!pending?.key?.startsWith('viewing_'),
+          hasStatus: d.gate.listPending().length > 0 || commits.bookings(t.viewer.user_id).length > 0 || commits.messages(t.viewer.user_id).length > 0,
         });
         nlu = rec.nlu; nluIds = r.call_ids;
         // A question about what was done states nothing new, whatever else the model put next to the label.
         if (nlu.intent === 'ask_status') nlu = { ...nlu, goals: [], patch: [], refs: [], vague: [], places_raw: [] };
+        // Likewise a question about free viewing slots states a day or hour at most, and one about distance a place.
+        const only = (keep: (k: string) => boolean) => ({ patch: nlu!.patch.filter((p) => keep(p.key)), vague: nlu!.vague.filter((v) => keep(v.key)) });
+        if (nlu.intent === 'ask_slots') nlu = { ...nlu, goals: [], places_raw: [], ...only((k) => k.startsWith('viewing_')) };
+        if (nlu.intent === 'ask_distance') nlu = { ...nlu, goals: ['distance'], ...only((k) => k === 'landmark') };
         if (r.failed) t.out.notices.push({ level: 'warn', text: COPY.llm_degraded });
         if (rec.named) t.named = rec.named;
       }
@@ -931,6 +965,12 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const read = nlu && normalizePatch(nlu, now, d.svc.places());
     // A question about one listing ("căn 3 nuôi chó được không") is not a new wish: it changes no saved criterion.
     const norm = read && nlu?.intent === 'ask_listing_info' ? { ...read, items: read.items.filter((i) => i.key.startsWith('viewing_')), vague: [], exclude: [] } : read;
+    // Nor is a question about free slots: the day it asks about is answered, not saved as the day wanted.
+    if (norm && nlu?.intent === 'ask_slots') {
+      const day = norm.items.find((i) => i.key === 'viewing_date')?.value;
+      if (typeof day === 'string') t.askedDay = day;
+      norm.items = []; norm.vague = []; norm.exclude = [];
+    }
     if (undo && norm) norm.items.push({ key: undo.key as BriefKey, value: JSON.parse(undo.undo!.value), mode: 'explicit', source: 'user_message' });
     // "trừ Quận 7": narrow what was chosen, or start from every district that has listings.
     if (norm?.exclude.length && !norm.items.some((i) => i.key === 'areas')) {

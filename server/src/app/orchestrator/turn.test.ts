@@ -1039,3 +1039,70 @@ test('a place worded differently by the model and without data is said to be mis
   expect(textOf(r.blocks)).toBe('Chưa có dữ liệu địa điểm "trường Bách Khoa" nên chưa tính được quãng đường.');
   expect(listingsOf(r.blocks)).toEqual([]); // the old list is not shown again as if it answered
 });
+
+// ---- "CN còn lịch k?" and "cách X bao xa": labels of their own ----
+const pick2 = async () => { await o.handleTurn({ text: SEARCH }); const r = await o.handleTurn({ text: 'lấy căn thứ 2' }); return listingsOf(r.blocks)[0].id as string; };
+const aboutSunday = (r: { blocks: AssistantBlock[] }) => /CN 20\/12/.test(JSON.stringify(r.blocks)) || cardsOf(r.blocks).some((c: any) => String(c.params.slot).startsWith('2026-12-20'));
+test('"CN còn lịch k?" while the app asks when to view: answered about Sunday for that listing, even when the model calls it a status question', async () => {
+  const id = await pick2();
+  const r = await withNlu({ intent: 'ask_status' }).handleTurn({ text: 'CN còn lịch k?' });
+  expect(textOf(r.blocks)).not.toMatch(/chưa có lịch xem hay tin nhắn/);
+  expect(aboutSunday(r)).toBe(true); expect(JSON.stringify(r.blocks)).toContain(id);
+  expect(db.prepare('SELECT COUNT(*) n FROM bookings').get()).toEqual({ n: 0 });
+});
+test('ask_slots with a day: the same answer when the model labels it right', async () => {
+  const id = await pick2();
+  const r = await withNlu({ intent: 'ask_slots', patch: [{ key: 'viewing_date', raw: 'CN', mode: 'explicit' }] }).handleTurn({ text: 'CN còn lịch k?' });
+  expect(aboutSunday(r)).toBe(true); expect(JSON.stringify(r.blocks)).toContain(id);
+  expect(cardsOf(r.blocks)).toEqual([]); expect(briefRepo.load('R1').viewing_date).toBeUndefined(); // a question: the day asked about is not saved as the day wanted
+});
+test('ask_slots without a day lists the free slots of the listing in focus; a goal or home criterion next to the label is ignored', async () => {
+  await pick2(); const before = briefRepo.load('R1');
+  const r = await withNlu({ intent: 'ask_slots', goals: ['search', 'book:best'], patch: [{ key: 'bedrooms', raw: '3 phòng', mode: 'explicit' }] }).handleTurn({ text: 'căn này còn lịch nào vậy' });
+  expect(questionOf(r.blocks)?.text).toMatch(/khung còn trống/); expect(questionOf(r.blocks).options.length).toBeGreaterThan(0);
+  expect(briefRepo.load('R1').bedrooms).toEqual(before.bedrooms); expect(listingsOf(r.blocks).length).toBeLessThanOrEqual(1);
+});
+test('ask_slots with several listings shown and none chosen asks which one', async () => {
+  await o.handleTurn({ text: SEARCH });
+  expect(questionOf((await withNlu({ intent: 'ask_slots' }).handleTurn({ text: 'còn lịch xem không' })).blocks)?.id).toMatch(/^unclear_reference/);
+});
+test('a status question naming the day of a waiting viewing is still a status question', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  const r = await withNlu({ intent: 'ask_status' }).handleTurn({ text: 'lịch thứ 7 xong chưa' });
+  expect(textOf(r.blocks)).toContain(`Lịch xem ${book.params.listing_id} lúc T7 19/12`);
+});
+test('ask_distance about the listings on screen: distances by code, the same listings, no new search even if the model adds one', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  for (const goals of [[], ['search']]) {
+    const r = await withNlu({ intent: 'ask_distance', goals, places_raw: ['chợ Bà Chiểu'] }).handleTurn({ text: 'mấy căn này cách chợ Bà Chiểu bao xa' });
+    expect(textOf(r.blocks)).toMatch(/^Quãng đường ước tính tới Chợ Bà Chiểu/);
+    expect(listingsOf(r.blocks).map((l: any) => l.id).sort()).toEqual([...shown].sort());
+  }
+});
+test('ask_distance with no place named and none remembered asks where to, naming places from the data', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'ask_distance' }).handleTurn({ text: 'căn nào gần nhất vậy' });
+  expect(textOf(r.blocks)).toMatch(/tới đâu/); for (const p of data.places.slice(0, 3)) expect(textOf(r.blocks)).toContain(p.name);
+  expect(listingsOf(r.blocks)).toEqual([]);
+});
+test('ask_distance with no listings on screen says a list is needed first', async () => {
+  const r = await withNlu({ intent: 'ask_distance', places_raw: ['quận 1'] }).handleTurn({ text: 'mấy căn đó cách quận 1 bao xa' });
+  expect(textOf(r.blocks)).toMatch(/chưa có danh sách|Mình cần danh sách|danh sách căn/i);
+});
+
+test('asking which slots are free books nothing and keeps the waiting card; picking one of the slots offered moves the viewing', async () => {
+  const [book] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks); const before = briefRepo.load('R1');
+  const all = await withNlu({ intent: 'ask_slots' }).handleTurn({ text: 'căn đó còn lịch nào khác không' });
+  const other = questionOf(all.blocks).options.map((x: any) => String(x.value)).find((v: string) => v.slice(0, 10) !== String(book.params.slot).slice(0, 10))!;
+  expect(other).toMatch(/^\d{4}-\d\d-\d\dT/); expect(cardsOf(all.blocks)).toEqual([]);
+  // the same question about that one day: only that day's slots, the listing and the day are named
+  const [, mm, dd] = other.slice(0, 10).split('-');
+  const r = await withNlu({ intent: 'ask_slots', patch: [{ key: 'viewing_date', raw: `${dd}/${mm}`, mode: 'explicit' }] }).handleTurn({ text: `ngày ${dd}/${mm} còn giờ nào` });
+  const q = questionOf(r.blocks);
+  expect(q.options.length).toBeGreaterThan(0); for (const x of q.options) expect(String(x.value).slice(0, 10)).toBe(other.slice(0, 10));
+  expect(textOf(r.blocks)).toContain(String(book.params.listing_id)); expect(textOf(r.blocks)).toContain(`${dd}/${mm}`);
+  expect(cardsOf(r.blocks)).toEqual([]); expect(gate.get(book.id)!.status).toBe('pending'); expect(briefRepo.load('R1').viewing_date).toEqual(before.viewing_date);
+  const picked = await o.handleTurn({ quick_reply: { question_id: q.id, value: other } });
+  expect(cardsOf(picked.blocks).find((c: any) => c.action === 'book_viewing')!.params).toMatchObject({ listing_id: book.params.listing_id, slot: other });
+  expect(gate.get(book.id)!.status).not.toBe('pending');
+});
