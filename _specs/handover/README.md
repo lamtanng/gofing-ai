@@ -19,3 +19,5 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 21 | Màn hình Brief, Kế hoạch & Log | ✅ Xong (agent song song) | `npm test` (web) | [task-21](task-21-web-brief-plan.md) |
 | 8 | Gộp tin trùng (dedupe) | ✅ Xong (agent song song) | `npx vitest run server/src/core/search/dedupe.test.ts` → 21/21 | [task-08](task-08-dedupe.md) |
 | 15 | Dữ liệu mẫu `data/sample.json` | ✅ Xong (agent song song) | `npx vitest run server/src/infra/listings/sample.test.ts` → 17/17 | [task-15](task-15-sample-data.md) |
+| 12 | Planner (template DAG) | ✅ Xong (agent song song) | `npx vitest run server/src/core/planner` → 31/31 | [task-12](task-12-planner.md) |
+| 13 | LLM client, kho key, đo token | ✅ Xong (agent song song) | `npx vitest run server/src/infra/llm server/src/infra/repos/telemetry.test.ts` → 51/51 | [task-13](task-13-llm-client.md) |
