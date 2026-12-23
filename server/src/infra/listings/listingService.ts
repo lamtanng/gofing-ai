@@ -28,7 +28,10 @@ export function createListingService(db: Db, secret: string) {
       const contactPhone = (() => {
         if (full) return l.contact.phone;
         const p = findPhones(l.contact.phone)[0];
-        return p ? maskPhone(p.normalized) : maskPhonesInText(l.contact.phone).replace(/\d(?=\d{3})/g, '*');
+        if (p) return maskPhone(p.normalized);
+        // Unrecognised format: keep only the last 3 digits, whatever the separators.
+        let keep = (l.contact.phone.match(/\d/g) ?? []).length - 3;
+        return l.contact.phone.replace(/\d/g, (d) => (keep-- > 0 ? '*' : d));
       })();
       const { labels: extraLabels, ...rest } = extra;
       return {
@@ -38,8 +41,9 @@ export function createListingService(db: Db, secret: string) {
         // masked text fields are applied after `extra` so a caller can never re-inject raw text
         title: mask(l.title),
         address_hint: mask(l.address_hint),
+        area: mask(l.area),
         description: mask(l.description),
-        contact: { owner_id: l.contact.owner_id, name: l.contact.name, phone: contactPhone, phone_masked: !full },
+        contact: { owner_id: l.contact.owner_id, name: mask(l.contact.name), phone: contactPhone, phone_masked: !full },
         labels: {
           stale_price: false, budget_status: 'unconfirmed', pet_unknown: l.pet_policy === 'unknown', merged: null, maybe_dup_of: [],
           ...extraLabels,

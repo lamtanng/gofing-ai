@@ -57,3 +57,10 @@ test('unrecognised contact phone is still masked', () => {
   const v = svc.toView({ ...L, contact: { ...L.contact, phone: '028 3812 3456' } }, { role: 'guest', user_id: 'G1' });
   expect(v.contact.phone).not.toMatch(/3812/); expect(v.contact.phone.slice(-3)).toBe('456');
 });
+
+test('phones hidden in contact.name, area or an unrecognised contact.phone are masked for guests', () => {
+  const odd = { ...L, area: 'Bình Thạnh 0911222333', contact: { ...L.contact, name: 'Anh Tuấn 0901234567', phone: '1900 5555 88' } };
+  const v = svc.toView(odd, { role: 'guest', user_id: 'G1' });
+  expect(v.contact.name).toBe('Anh Tuấn 090****567'); expect(v.area).toBe('Bình Thạnh 091****333');
+  expect(v.contact.phone.replace(/\D/g, '')).toHaveLength(3);
+});
