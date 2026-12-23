@@ -45,7 +45,7 @@ export async function runNlu(
   const user = wrapData({
     brief: i.briefSummary.slice(0, 300), recent: i.recent.slice(-MAX_RECENT).map((r) => r.slice(0, 120)),
     ...(state && { state }),
-    ...(p && { question: clean(p.question, 160), options: p.options.slice(0, MAX_OPTIONS).map((o, n) => `${n + 1}. ${clean(o, 40)}`) }),
+    ...(p && { ...(p.question && { question: clean(p.question, 160) }), options: p.options.slice(0, MAX_OPTIONS).map((o, n) => `${n + 1}. ${clean(o, 40)}`) }),
     text,
   });
   const system = NLU_SYSTEM + (state ? NLU_STATE_RULE : '') + (p ? NLU_ANSWER_RULE : '');

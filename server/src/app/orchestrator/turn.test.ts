@@ -1300,3 +1300,18 @@ test('small talk from someone whose criteria are saved also says what is remembe
   const r = await withNlu({ intent: 'smalltalk' }).handleTurn({ text: 'bạn còn nhớ mình cần gì không' });
   expect(textOf(r.blocks)).toMatch(/^Mình là trợ lý tìm nhà thuê của GoFind\./); expect(textOf(r.blocks)).toMatch(/Tiêu chí đang dùng: .*Bình Thạnh.*15 triệu/);
 });
+test('"thôi giữ như cũ" after a change: the "Dùng lại …" button is an option the model can pick, and the old value is back', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const changed = await o.handleTurn({ text: 'giá dưới 13tr đi' });
+  const asked = questionOf(changed.blocks)?.options.length ?? 0;
+  const r = await withNlu({ intent: 'refine', answer: asked + 1 }).handleTurn({ text: 'thôi giữ như cũ' });
+  const sent = JSON.parse(modelSaw.reqs.filter((x) => x.agent === 'nlu').at(-1)!.user.replace(/^<data>|<\/data>$/g, ''));
+  expect(sent.options.at(-1)).toBe(`${asked + 1}. Dùng lại 15 triệu`);
+  expect(briefRepo.load('R1').budget_max_vnd).toMatchObject({ value: 15e6 }); expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
+});
+test('a message that states something of its own is not a click on "Dùng lại …", whatever number the model adds', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const asked = questionOf((await o.handleTurn({ text: 'giá dưới 13tr đi' })).blocks)?.options.length ?? 0;
+  await withNlu({ intent: 'refine', answer: asked + 1, patch: [{ key: 'bedrooms', raw: '1 phòng ngủ', mode: 'explicit' }] }).handleTurn({ text: '1 phòng ngủ thôi' });
+  expect(briefRepo.load('R1').budget_max_vnd).toMatchObject({ value: 13e6 }); expect(briefRepo.load('R1').bedrooms).toMatchObject({ value: 1 });
+});

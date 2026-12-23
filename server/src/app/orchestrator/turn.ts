@@ -952,8 +952,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     let quick = req.quick_reply && pending && pending.id === req.quick_reply.question_id
       && pending.options.some((o) => o.value === req.quick_reply!.value) ? req.quick_reply : undefined; // only what was offered
     // "Dùng lại …": only a value the last reply offered, so a client cannot write anything else through it.
-    const undo = req.quick_reply && sessions.messages(session.id).filter((m) => m.role === 'assistant').at(-1)?.blocks
-      ?.flatMap((b) => (b.type === 'assumptions' ? b.items : [])).find((a) => a.undo && req.quick_reply!.question_id === `undo:${a.key}` && a.undo.value === req.quick_reply!.value);
+    const backs = (sessions.messages(session.id).filter((m) => m.role === 'assistant').at(-1)?.blocks ?? []).flatMap((b) => (b.type === 'assumptions' ? b.items : [])).filter((a) => a.undo);
+    let undo = req.quick_reply && backs.find((a) => req.quick_reply!.question_id === `undo:${a.key}` && a.undo!.value === req.quick_reply!.value);
     const userText = undo ? undo.undo!.label : quick ? (pending!.options.find((o) => o.value === quick!.value)?.label ?? quick.value) : text || req.quick_reply?.value || '';
     sessions.addMessage(session.id, 'user', scrubPii(userText).text, null, now.toISOString());
 
@@ -971,7 +971,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       else if (fp?.kind === 'patch') nlu = { intent: 'edit_brief', goals: ['search'], patch: fp.items.map((i) => ({ ...i, mode: 'explicit' as const })), refs: [], places_raw: [], vague: [] };
       else {
         const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1), state: screenState(t),
-          ...(pending && { pending: { question: pending.text, options: pending.options.map((o) => o.label) } }) });
+          // The "Dùng lại …" buttons of the last reply are options too: "thôi giữ như cũ" picks one like a click would.
+          ...((pending || backs.length) && { pending: { question: pending?.text ?? '', options: [...(pending?.options ?? []).map((o) => o.label), ...backs.map((a) => a.undo!.label)] } }) });
         // What the message states outright (which listing, which day, how many, what is ruled out) is read by code and wins.
         const rec: ReturnType<typeof reconcile> = off('reconcile') ? { nlu: r.output } : reconcile(r.output, text, {
           lastResults: session.last_results, owners: session.last_results.flatMap((id) => { const l = d.svc.byId(id); return l ? [{ id, name: l.contact.name }] : []; }), listingIds: d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id), places: d.svc.places(),
@@ -991,6 +992,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
         if (nlu.intent === 'ask_distance') nlu = { ...nlu, goals: ['distance'], ...only((k) => k === 'landmark') };
         if (r.failed) t.out.notices.push({ level: 'warn', text: COPY.llm_degraded });
         if (rec.named) t.named = rec.named;
+        // The option picked is a "Dùng lại …" button, and the message states nothing of its own: the same as a click on it.
+        const back = nlu.answer && !NOT_AN_ANSWER.has(nlu.intent) ? backs[nlu.answer - 1 - (pending?.options.length ?? 0)] : undefined;
+        if (back && !nlu.goals.length && !nlu.refs.length && !nlu.patch.length && !nlu.places_raw.length) {
+          undo = back; nlu = { intent: 'edit_brief', goals: ['search'], patch: [], refs: [], places_raw: [], vague: [] };
+        }
       }
     }
 
