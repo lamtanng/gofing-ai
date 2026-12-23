@@ -1,0 +1,494 @@
+import { performance } from 'node:perf_hooks';
+import type {
+  Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
+} from '@gofind/shared/contracts';
+import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
+import { resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
+import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict } from '../../core/brief/stateMachine';
+import { briefSummary } from '../../core/brief/summary';
+import { detectAmbiguities, REQUIRED_FOR_SEARCH } from '../../core/clarify/detect';
+import { pickQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
+import { normalizeArea } from '../../core/geo/area';
+import { fastPath } from '../../core/nlu/fastpath';
+import { normalizePatch, type Vague } from '../../core/nlu/normalizePatch';
+import { buildPlan } from '../../core/planner/build';
+import { validatePlan } from '../../core/planner/validate';
+import { scrubPii } from '../../core/privacy/pii';
+import { COPY, CRITERION_LABEL, fill } from '../../core/reply/copy';
+import { renderBlocks, type TurnOutcome } from '../../core/reply/render';
+import { dedupeListings, type DedupeGroup } from '../../core/search/dedupe';
+import type { Candidate, Relaxation } from '../../core/search/filter';
+import { rankCandidates, type Ranked } from '../../core/search/rank';
+import { availableSlots } from '../../core/search/slots';
+import { createCachedLlm } from '../agents/cachedLlm';
+import { runComposer, templateComposer, toComposerCard } from '../agents/composer';
+import { runNlu } from '../agents/nlu';
+import type { LlmLike } from '../agents/types';
+import { createBudget, type Pressure } from '../executor/budget';
+import { runPlan, type StepCtx, type StepResult } from '../executor/run';
+import type { Tools } from '../tools/registry';
+import type { Db } from '../../infra/db/db';
+import type { ActionGate } from '../../infra/gate/actionGate';
+import type { ListingService } from '../../infra/listings/listingService';
+import { createBriefRepo } from '../../infra/repos/brief';
+import { createCommitLogRepo } from '../../infra/repos/commitLog';
+import { createPlansRepo } from '../../infra/repos/plans';
+import { createSessionsRepo } from '../../infra/repos/sessions';
+import type { Telemetry } from '../../infra/repos/telemetry';
+
+export type OrchestratorDeps = {
+  db: Db; svc: ListingService; gate: ActionGate; llm: LlmLike; tools: Tools; telemetry: Telemetry;
+  clock: () => Date; viewer: () => Viewer; secret: string;
+};
+
+const SEARCH_SHOW = 5;
+const DEFAULT_N = 3;
+type SearchResult = { ranked: Ranked[]; relaxed: Relaxation[]; groups: Map<string, DedupeGroup>; maybe: Map<string, string[]> };
+type Turn = {
+  viewer: Viewer; now: Date; brief: Brief; session: ReturnType<ReturnType<typeof createSessionsRepo>['current']>;
+  out: TurnOutcome; vague: Vague[]; unresolvedRefs: string[]; intentUnknown: boolean; shown?: string[];
+  focus?: string | null; question?: Question | null; cardCreated: boolean; searched: boolean;
+};
+
+/**
+ * One chat turn (spec §3): scrub → fast path | nlu → normalize → brief → plan/flow → ≤1 question → render.
+ * Routine replies are code templates; the model is used only for nlu (free text) and composer (compare + message).
+ */
+export function createOrchestrator(d: OrchestratorDeps) {
+  const briefs = createBriefRepo(d.db);
+  const sessions = createSessionsRepo(d.db);
+  const plans = createPlansRepo(d.db);
+  const commits = createCommitLogRepo(d.db);
+  const llm = createCachedLlm(d.llm, (agent) => d.telemetry.cacheHit(agent));
+
+  // ---------- helpers ----------
+  const placeOf = (brief: Brief): Place | undefined => {
+    const id = brief.landmark?.status !== 'missing' ? brief.landmark?.value : undefined;
+    return typeof id === 'string' ? d.svc.places().find((p) => p.id === id) : undefined;
+  };
+  const placeName = (id: string) => d.svc.places().find((p) => p.id === id)?.name ?? id;
+  const valueOf = (brief: Brief, key: BriefKey) => (brief[key] && brief[key]!.status !== 'missing' ? brief[key]!.value : undefined);
+  const viewingDate = (brief: Brief) => { const v = valueOf(brief, 'viewing_date'); return typeof v === 'string' ? v : null; };
+  const dayLabel = (date: string) => slotLabel(`${date}T12:00:00+07:00`).replace(/ \d\d:\d\d$/, '');
+
+  function displayValue(key: BriefKey, v: unknown, raw: string | undefined, now: Date): string {
+    switch (key) {
+      case 'areas': return Array.isArray(v) ? v.join(', ') : String(v);
+      case 'budget_max_vnd': case 'budget_min_vnd': return typeof v === 'number' ? formatVnd(v) : String(v);
+      case 'bedrooms': return fill(COPY.value_bedrooms, { n: Number(v) });
+      case 'size_min_m2': return fill(COPY.value_size, { n: Number(v) });
+      case 'pet': return (COPY as Record<string, string>)[`pet_${v}`] ?? String(v);
+      case 'landmark': return placeName(String(v));
+      case 'viewing_date': return (raw && resolveDateTime(raw, now)?.explain?.replace(/ lúc \d\d:\d\d$/, '')) || dayLabel(String(v));
+      case 'viewing_time': return Array.isArray(v) ? v.join('–') : String(v);
+    }
+  }
+  const assume = (t: Turn, key: BriefKey, text: string) => {
+    t.out.assumptions = t.out.assumptions.filter((a) => a.key !== key);
+    t.out.assumptions.push({ key, text });
+  };
+
+  function search(t: Turn): SearchResult {
+    const { candidates, relaxed } = d.tools['listings.query'].run({ brief: t.brief }) as { candidates: Candidate[]; relaxed: Relaxation[] };
+    const dd = dedupeListings(candidates.map((c) => c.listing), d.svc.hashesOf);
+    const hidden = new Set(dd.groups.flatMap((g) => g.merged_ids.filter((id) => id !== g.representative_id)));
+    const maybe = new Map<string, string[]>();
+    for (const [a, b] of dd.maybe_dups) { maybe.set(a, [...(maybe.get(a) ?? []), b]); maybe.set(b, [...(maybe.get(b) ?? []), a]); }
+    const ranked = rankCandidates(candidates.filter((c) => !hidden.has(c.listing.id)), placeOf(t.brief));
+    return { ranked, relaxed, groups: new Map(dd.groups.map((g) => [g.representative_id, g])), maybe };
+  }
+
+  function views(t: Turn, s: SearchResult, rs: Ranked[]): ListingView[] {
+    return rs.map((r) => {
+      const g = s.groups.get(r.listing.id);
+      return d.svc.toView(r.listing, t.viewer, {
+        labels: {
+          stale_price: r.stale_price, budget_status: r.budget_status, pet_unknown: r.pet_unknown,
+          merged: g ? { count: g.merged_ids.length, merged_ids: g.merged_ids, ...(g.price_range && { price_range: g.price_range }) } : null,
+          maybe_dup_of: s.maybe.get(r.listing.id) ?? [],
+        },
+        ...(r.distance && { distance: r.distance }),
+        score: r.score,
+      });
+    });
+  }
+
+  function showResults(t: Turn, s: SearchResult, n: number): ListingView[] {
+    const vs = views(t, s, s.ranked.slice(0, n));
+    t.out.listings = vs;
+    t.shown = vs.map((v) => v.id);
+    t.searched = true;
+    if (s.relaxed.includes('pet_unknown')) t.out.notices.push({ level: 'info', text: COPY.result_relaxed_pet });
+    if (s.relaxed.includes('budget_tolerance')) t.out.notices.push({ level: 'warn', text: COPY.result_relaxed_budget });
+    return vs;
+  }
+
+  const slotsOf = (id: string, date: string | null): string[] =>
+    ((d.tools['slots.available'].run({ ids: [id], date }) as Record<string, string[]>)[id]) ?? [];
+
+  /** Slot matching the wanted time: exact HH:mm, inside a range, or the earliest free one. null = wanted time not free. */
+  function chooseSlot(brief: Brief, slots: string[]): string | null {
+    if (!slots.length) return null;
+    const want = valueOf(brief, 'viewing_time');
+    const hhmm = (s: string) => s.slice(11, 16);
+    if (typeof want === 'string') return slots.find((s) => hhmm(s) === want) ?? null;
+    if (Array.isArray(want) && want.length === 2) return slots.find((s) => hhmm(s) >= want[0] && hhmm(s) <= want[1]) ?? null;
+    return slots[0];
+  }
+
+  /** §17.5: the chosen listing has no slot on the date → one question: it on its nearest other date, or the next listing with a slot that day. */
+  function noSlotQuestion(t: Turn, id: string, date: string, others: string[]): Question | null {
+    const options: { label: string; value: string }[] = [];
+    const nearest = availableSlots(d.svc.byId(id)!, null, t.now, commits.bookedKeys())[0];
+    if (nearest) options.push({ label: fill(COPY.opt_book_at, { id, slot: slotLabel(nearest) }), value: `book|${id}|${nearest}` });
+    for (const o of others) {
+      if (o === id) continue;
+      const s = slotsOf(o, date)[0];
+      if (s) { options.push({ label: fill(COPY.opt_book_at, { id: o, slot: slotLabel(s) }), value: `book|${o}|${s}` }); break; }
+    }
+    if (!options.length) return null;
+    return { id: `best_no_slot:${id}`, kind: 'best_no_slot', text: fill(COPY.best_no_slot, { id, date: dayLabel(date) }), options };
+  }
+
+  function askItems(t: Turn, v: ListingView): string[] {
+    if (v.labels.stale_price) return [COPY.ask_current_price, COPY.ask_availability, COPY.ask_fees];
+    const pet = valueOf(t.brief, 'pet');
+    return v.labels.pet_unknown && pet && pet !== 'none' ? [COPY.ask_availability, COPY.ask_pet] : [COPY.ask_availability];
+  }
+
+  async function compose(t: Turn, top: ListingView[], best: ListingView, pressure: Pressure, subtask_id: string) {
+    const input = { top: top.map(toComposerCard), best: best.id, owner_name: best.contact.name, ask: askItems(t, best) };
+    if (pressure === 'exhausted') return { output: templateComposer(input), source: 'template' as const, call_ids: [] as string[], degraded: true };
+    const r = await runComposer(llm, input, { compact: pressure === 'compact', subtask_id });
+    const failed = d.telemetry.calls().some((c) => r.call_ids.includes(c.call_id) && c.status === 'error');
+    if (failed) t.out.notices.push({ level: 'warn', text: COPY.llm_degraded });
+    return { ...r, degraded: false };
+  }
+
+  /** Create the booking card and (optionally) the linked message card. Older pending cards are cancelled. */
+  function createCards(t: Turn, listingId: string, slot: string, messageTemplate: string | null): ConfirmationCard[] {
+    for (const c of d.gate.listPending()) d.gate.cancel(c.id);
+    const slots = slotsOf(listingId, slot.slice(0, 10));
+    const book = d.tools['gate.createConfirmation'].run({ action: 'book_viewing', params: { listing_id: listingId, slot }, options: { slots } }) as ConfirmationCard;
+    const cards = [book];
+    if (messageTemplate) {
+      const text_template = scrubPii(messageTemplate).text.slice(0, 1000);
+      cards.push(d.tools['gate.createConfirmation'].run({ action: 'send_message', params: { listing_id: listingId, text_template, text: '' }, linked_to: book.id }) as ConfirmationCard);
+    }
+    t.out.cards.push(...cards);
+    t.cardCreated = true;
+    t.focus = listingId;
+    t.out.text = fill(messageTemplate ? COPY.booking_ready : COPY.booking_ready_only, { id: listingId, slot: slotLabel(slot) });
+    if (typeof valueOf(t.brief, 'viewing_time') !== 'string') assume(t, 'viewing_time', fill(COPY.slot_assumption, { slot: slotLabel(slot) }));
+    return cards;
+  }
+
+  /** Book a specific listing (select / ref / quick reply), drafting the message with the template (0 tokens). */
+  function bookListing(t: Turn, id: string, slot: string | null, others: string[]) {
+    const date = slot ? slot.slice(0, 10) : viewingDate(t.brief);
+    const l = d.svc.byId(id);
+    if (!l) return;
+    if (!date) { t.focus = id; return; } // clarify asks for the date
+    const free = slotsOf(id, date);
+    const chosen = slot && free.includes(slot) ? slot : slot ? null : chooseSlot(t.brief, free);
+    if (!chosen) {
+      if (!free.length) t.question = noSlotQuestion(t, id, date, others);
+      t.focus = id;
+      return;
+    }
+    const v = d.svc.toView(l, t.viewer);
+    const msg = templateComposer({ top: [toComposerCard(v)], best: id, owner_name: v.contact.name, ask: askItems(t, v) }).message;
+    createCards(t, id, chosen, msg);
+  }
+
+  // ---------- flows ----------
+  function searchFlow(t: Turn, n = SEARCH_SHOW) {
+    const s = search(t);
+    const vs = showResults(t, s, n);
+    t.out.text = vs.length ? fill(COPY.result_found, { n: s.ranked.length }) : COPY.result_none;
+  }
+
+  function selectFlow(t: Turn, index: number) {
+    const id = t.session.last_results[index];
+    const l = id ? d.svc.byId(id) : undefined;
+    if (!l) { t.out.text = COPY.select_missing; t.unresolvedRefs.push(String(index + 1)); return; }
+    t.focus = id;
+    t.out.listings = [d.svc.toView(l, t.viewer)];
+    t.out.text = fill(COPY.select_done, { id });
+    bookListing(t, id, null, t.session.last_results);
+    if (!t.cardCreated && !t.question) t.out.text = fill(COPY.select_done, { id });
+  }
+
+  function newListingsFlow(t: Turn) {
+    const seen = new Set(briefs.getState(t.viewer.user_id).seen_ids);
+    const s = search(t);
+    const fresh = s.ranked.filter((r) => !seen.has(r.listing.id)).slice(0, SEARCH_SHOW);
+    const vs = views(t, s, fresh);
+    t.out.listings = vs;
+    t.shown = vs.map((v) => v.id);
+    t.searched = true;
+    t.out.text = vs.length ? fill(COPY.new_found, { n: vs.length }) : COPY.new_none;
+  }
+
+  async function planFlow(t: Turn, plan: Plan, nlu: NluOutput, nluTokens: number) {
+    if (!validatePlan(plan).ok) { searchFlow(t); return; }
+    plans.save(plan, t.session.id, t.now.toISOString());
+    t.out.plan_id = plan.plan_id;
+    const budget = createBudget(plan.total_budget);
+    budget.add(nluTokens);
+    const goals = plan.goals;
+    const n = Number(goals.find((g) => g.startsWith('rank:'))?.split(':')[1]) || DEFAULT_N;
+    const bookGoal = goals.find((g) => g.startsWith('book'));
+    const target = bookGoal?.split(':').slice(1).join(':') || 'best';
+    const st: { s?: SearchResult; top: ListingView[]; best?: ListingView; slot?: string; message?: string; bookCard?: ConfirmationCard } = { top: [] };
+    const date = viewingDate(t.brief);
+    const tokensOf = (ids: string[]) => d.telemetry.calls().filter((c) => ids.includes(c.call_id)).reduce((a, c) => a + c.input_tokens + c.output_tokens, 0);
+
+    const handlers: Record<string, (ctx: StepCtx) => Promise<StepResult>> = {};
+    for (const sub of plan.subtasks) {
+      const block = blockOf(sub);
+      handlers[sub.id] = async (ctx): Promise<StepResult> => {
+        switch (block) {
+          case 'nlu': return { output: nlu };
+          case 'brief_update': return { output: briefSummary(t.brief) };
+          case 'search': {
+            st.s = search(t);
+            return st.s.ranked.length ? { output: { count: st.s.ranked.length } } : { output: { count: 0 }, replan: { trigger: 'no_results' } };
+          }
+          case 'rank': st.top = showResults(t, st.s!, n); return { output: st.top.map((v) => v.id) };
+          case 'distance': return { output: st.top.map((v) => ({ id: v.id, ...(v.distance ?? { no_data: true }) })) };
+          case 'slots': return { output: Object.fromEntries(st.top.map((v) => [v.id, slotsOf(v.id, date)])) };
+          case 'decide': {
+            const pool = st.top.length ? st.top : t.session.last_results.map((id) => d.svc.byId(id)).filter(Boolean).map((l) => d.svc.toView(l!, t.viewer));
+            const ref = /^ref:(\d+)$/.exec(target);
+            st.best = ref ? pool[Number(ref[1]) - 1] : pool[0];
+            if (!st.best) return { output: null, replan: { trigger: 'no_target' } };
+            t.focus = st.best.id;
+            if (!date) return { output: null, replan: { trigger: 'missing_date' } };
+            const free = slotsOf(st.best.id, date);
+            const slot = chooseSlot(t.brief, free);
+            if (!free.length) {
+              const q = noSlotQuestion(t, st.best.id, date, pool.map((v) => v.id));
+              return { output: null, replan: { trigger: 'best_no_slot_on_date', ...(q && { question: q }) } };
+            }
+            if (!slot) return { output: null, replan: { trigger: 'time_unavailable' } };
+            st.slot = slot;
+            return { output: { listing_id: st.best.id, slot } };
+          }
+          case 'compose': {
+            const best = st.best ?? st.top[0];
+            if (!best) return { output: null, status: 'skipped' };
+            const r = await compose(t, st.top.length ? st.top : [best], best, ctx.pressure, sub.id);
+            st.message = r.output.message;
+            t.out.comparison = { text: r.output.compare, table: (st.top.length ? st.top : [best]).map((v) => ({ id: v.id, price_vnd: v.price_vnd, ...(v.distance && { km: v.distance.km }) })) };
+            return { output: { source: r.source }, tokens: tokensOf(r.call_ids), status: r.degraded ? 'degraded' : 'done' };
+          }
+          case 'gate_book': {
+            const cards = createCards(t, st.best!.id, st.slot!, null);
+            st.bookCard = cards[0];
+            return { output: st.bookCard.id };
+          }
+          case 'gate_message': {
+            if (!st.message) return { output: null, status: 'skipped' };
+            const text_template = scrubPii(st.message).text.slice(0, 1000);
+            const card = d.tools['gate.createConfirmation'].run({
+              action: 'send_message', params: { listing_id: (st.best ?? st.top[0]).id, text_template, text: '' },
+              ...(st.bookCard && { linked_to: st.bookCard.id }),
+            }) as ConfirmationCard;
+            t.out.cards.push(card);
+            if (st.bookCard) t.out.text = fill(COPY.booking_ready, { id: st.best!.id, slot: slotLabel(st.slot!) });
+            return { output: card.id };
+          }
+        }
+        return { output: null };
+      };
+    }
+    const r = await runPlan(plan, handlers, { budget, onUpdate: (s: Subtask) => plans.updateSubtask(plan.plan_id, s) });
+    if (r.replan?.question) t.question = r.replan.question as Question;
+    if (!t.out.text) t.out.text = t.out.listings?.length ? fill(COPY.result_found, { n: st.s?.ranked.length ?? 0 }) : COPY.result_none;
+  }
+
+  // ---------- quick replies ----------
+  function answerQuestion(t: Turn, q: Question, value: string): 'book' | 'search' | 'none' {
+    if (value.startsWith('book|')) {
+      const [, id, slot] = value.split('|');
+      bookListing(t, id, slot, t.session.last_results);
+      return 'book';
+    }
+    const key = q.key as BriefKey | undefined;
+    if (q.kind === 'conflict' && key) { t.brief = resolveConflict(t.brief, key, value === 'new' ? 'new' : 'old', t.now); return 'search'; }
+    if (q.kind === 'stale_criterion' && key) {
+      t.brief = value === 'remove' ? removeCriterion(t.brief, key) : confirmCriterion(t.brief, key, t.now);
+      return 'search';
+    }
+    if (q.kind === 'unclear_reference') {
+      const i = t.session.last_results.indexOf(value);
+      if (i >= 0) { selectFlow(t, i); return 'none'; }
+      return 'search';
+    }
+    if (!key) return 'search';
+    const items: BriefPatchItem[] = [];
+    const item = (k: BriefKey, v: unknown) => items.push({ key: k, value: v, mode: 'explicit', source: 'quick_reply', raw: value });
+    switch (key) {
+      case 'areas': item(key, [normalizeArea(value) ?? value]); break;
+      case 'budget_max_vnd': case 'budget_min_vnd': { const n = Number(value) || parseMoney(value)?.max; if (n) item(key, n); break; }
+      case 'bedrooms': case 'size_min_m2': if (Number.isFinite(Number(value))) item(key, Number(value)); break;
+      case 'viewing_time':
+        if (/^\d{4}-\d{2}-\d{2}T/.test(value)) { item('viewing_date', value.slice(0, 10)); item('viewing_time', value.slice(11, 16)); }
+        else { const r = resolveDateTime(value, t.now); if (r?.time) item(key, r.time); }
+        break;
+      case 'viewing_date': {
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : resolveDateTime(value, t.now)?.date;
+        if (date) item(key, date);
+        break;
+      }
+      default: item(key, value);
+    }
+    t.brief = applyPatch(t.brief, items, t.now).brief;
+    if ((key === 'viewing_time' || key === 'viewing_date') && t.session.focus_listing_id) {
+      const slot = /^\d{4}-\d{2}-\d{2}T/.test(value) ? value : null;
+      bookListing(t, t.session.focus_listing_id, slot, t.session.last_results);
+      return 'book';
+    }
+    return 'search';
+  }
+
+  // ---------- the turn ----------
+  async function handleTurn(req: ChatRequest): Promise<ChatResponse> {
+    const t0 = performance.now();
+    const turn = d.telemetry.nextTurn();
+    const { task_id } = d.telemetry.ctx();
+    const viewer = d.viewer();
+    const now = d.clock();
+    const session = sessions.current(viewer.user_id, now.toISOString());
+    const t: Turn = {
+      viewer, now, session, brief: refreshStale(briefs.load(viewer.user_id), now),
+      out: { assumptions: [], notices: [], cards: [] }, vague: [], unresolvedRefs: [], intentUnknown: false,
+      cardCreated: false, searched: false,
+    };
+    const text = scrubPii(req.text ?? '').text.trim();
+    const pending = session.pending_question as Question | null;
+    let quick = req.quick_reply && pending && pending.id === req.quick_reply.question_id ? req.quick_reply : undefined;
+    const userText = quick ? (pending!.options.find((o) => o.value === quick!.value)?.label ?? quick.value) : text || req.quick_reply?.value || '';
+    sessions.addMessage(session.id, 'user', scrubPii(userText).text, null, now.toISOString());
+
+    let nlu: NluOutput | null = null;
+    let nluIds: string[] = [];
+    if (!quick && text) {
+      const fp = fastPath(text, { lastResults: session.last_results, ...(pending && { pendingQuestion: pending }) });
+      if (fp?.kind === 'answer') quick = { question_id: fp.question_id, value: fp.value };
+      else if (fp?.kind === 'select') selectFlow(t, fp.index);
+      else if (fp?.kind === 'new_listings') newListingsFlow(t);
+      else if (fp?.kind === 'patch') nlu = { intent: 'edit_brief', goals: ['search'], patch: fp.items.map((i) => ({ ...i, mode: 'explicit' as const })), refs: [], places_raw: [], vague: [] };
+      else {
+        const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1) });
+        nlu = r.output; nluIds = r.call_ids;
+      }
+    }
+
+    if (quick) {
+      const next = answerQuestion(t, pending!, quick.value);
+      if (next === 'search') searchFlow(t);
+    } else if (nlu) {
+      const norm = normalizePatch(nlu, now, d.svc.places());
+      const applied = applyPatch(t.brief, norm.items, now);
+      t.brief = applied.brief;
+      t.vague = norm.vague;
+      for (const key of applied.changed) {
+        const it = norm.items.find((i) => i.key === key);
+        if (it) assume(t, key, `${CRITERION_LABEL[key]}: ${displayValue(key, it.value, it.raw, now)}`);
+      }
+      for (const raw of norm.noDataPlaces) t.out.notices.push({ level: 'warn', text: fill(COPY.no_place, { raw }) });
+      for (const ref of nlu.refs) if (ref.index === undefined || !session.last_results[ref.index]) t.unresolvedRefs.push(ref.raw);
+
+      const missingForSearch = detectAmbiguities({ brief: t.brief, required: REQUIRED_FOR_SEARCH, unresolvedRefs: [], lastResultsCount: 0, vague: [], intentUnknown: false })
+        .some((a) => a.kind === 'missing_required');
+      const nluTokens = d.telemetry.calls().filter((c) => nluIds.includes(c.call_id)).reduce((a, c) => a + c.input_tokens + c.output_tokens, 0);
+      const plan = missingForSearch ? null : buildPlan({ task_id, goals: nlu.goals, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
+      const refIdx = nlu.refs.find((r) => r.index !== undefined && session.last_results[r.index])?.index;
+      const g = new Set(nlu.goals.map((x) => x.split(':')[0]));
+
+      if (plan) await planFlow(t, plan, nlu, nluTokens);
+      else if (g.has('search') || applied.changed.length || nlu.intent === 'search' || nlu.intent === 'refine') {
+        const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
+        searchFlow(t, n);
+        if (missingForSearch) t.out.text = `${t.out.text} ${COPY.result_missing}`;
+      } else if (refIdx !== undefined && (g.has('book') || nlu.intent === 'select' || nlu.intent === 'book')) selectFlow(t, refIdx);
+      else if (nlu.intent === 'new_listings') newListingsFlow(t);
+      else if (!t.unresolvedRefs.length) t.intentUnknown = true;
+    }
+
+    // ≤ 1 question: a flow's own question wins; otherwise the clarify module picks one.
+    if (t.question === undefined || t.question === null) {
+      const ambs = detectAmbiguities({
+        brief: t.brief, required: REQUIRED_FOR_SEARCH, unresolvedRefs: t.unresolvedRefs,
+        lastResultsCount: session.last_results.length, vague: t.vague, intentUnknown: t.intentUnknown,
+      });
+      t.question = pickQuestion(ambs, optionSource(t));
+    }
+    t.out.question = t.question ?? null;
+
+    briefs.save(viewer.user_id, t.brief);
+    if (t.searched) briefs.recordSearch(viewer.user_id, t.shown ?? [], now.toISOString());
+    sessions.update(session.id, {
+      ...(t.shown && { last_results: t.shown }),
+      ...(t.focus !== undefined && { focus_listing_id: t.focus }),
+      pending_question: t.out.question ?? null,
+    });
+    const blocks = renderBlocks(t.out);
+    sessions.addMessage(session.id, 'assistant', t.out.text ?? '', blocks, now.toISOString());
+    d.telemetry.finishTurn(Math.round(performance.now() - t0));
+
+    const calls = d.telemetry.calls(task_id).filter((c) => c.turn === turn);
+    return {
+      turn, task_id, blocks, ...(t.out.plan_id && { plan_id: t.out.plan_id }),
+      usage: { calls: calls.length, input_tokens: calls.reduce((a, c) => a + c.input_tokens, 0), output_tokens: calls.reduce((a, c) => a + c.output_tokens, 0) },
+    };
+  }
+
+  function optionSource(t: Turn): OptionSource {
+    const active = d.svc.all().filter((l) => l.status === 'active');
+    const prices = active.map((l) => l.price_vnd).sort((a, b) => a - b);
+    const q = (p: number) => prices[Math.min(prices.length - 1, Math.floor(p * (prices.length - 1)))] ?? 0;
+    const focus = t.focus ?? t.session.focus_listing_id;
+    const date = viewingDate(t.brief);
+    const vagueDate = t.vague.find((v) => v.key === 'viewing_date');
+    const r = vagueDate ? resolveDateTime(vagueDate.raw, t.now) : null;
+    return {
+      brief: t.brief,
+      areasWithListings: [...new Set(active.map((l) => normalizeArea(l.area) ?? l.area))],
+      priceQuantiles: [q(0.25), q(0.5), q(0.75)],
+      bedroomValues: [...new Set(active.map((l) => l.bedrooms))].sort((a, b) => a - b),
+      slots: focus ? slotsOf(focus, date) : [],
+      lastResults: t.shown ?? t.session.last_results,
+      ...(r?.date && { dates: [r.date, ...(r.alt_date ? [r.alt_date] : [])] }),
+      placeName,
+    };
+  }
+
+  return {
+    handleTurn,
+    /** Short-term context resets; the Brief (long-term memory) is kept. */
+    newSession() { const v = d.viewer(); sessions.create(v.user_id, d.clock().toISOString()); },
+    /** Prompt cache must be dropped on import, reset and model change. */
+    clearCache() { llm.clear(); },
+    sessions, briefs, plans, commits,
+  };
+}
+export type Orchestrator = ReturnType<typeof createOrchestrator>;
+
+/** Planner block of a subtask, from its agent (and the gate action). */
+function blockOf(s: Subtask): string {
+  switch (s.agent) {
+    case 'model:nlu': return 'nlu';
+    case 'code:brief': return 'brief_update';
+    case 'code:search': return 'search';
+    case 'code:rank': return 'rank';
+    case 'code:geo': return 'distance';
+    case 'code:slots': return 'slots';
+    case 'code:decide': return 'decide';
+    case 'model:composer': return 'compose';
+    case 'gate': return s.done_when.args.action === 'send_message' ? 'gate_message' : 'gate_book';
+    default: return 'unknown';
+  }
+}

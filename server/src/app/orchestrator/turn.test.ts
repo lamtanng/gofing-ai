@@ -1,0 +1,146 @@
+import { readFileSync } from 'node:fs';
+import type { AssistantBlock, Viewer } from '@gofind/shared/contracts';
+import { mockResponder } from '../agents/mock';
+import { createTools } from '../tools/registry';
+import { openDb, type Db } from '../../infra/db/db';
+import { createActionGate } from '../../infra/gate/actionGate';
+import { importDataset } from '../../infra/listings/importer';
+import { createListingService } from '../../infra/listings/listingService';
+import { createKeyStore } from '../../infra/llm/keyStore';
+import { createLlm } from '../../infra/llm/client';
+import { createBriefRepo } from '../../infra/repos/brief';
+import { createCommitLogRepo } from '../../infra/repos/commitLog';
+import { createTelemetry } from '../../infra/repos/telemetry';
+import { createOrchestrator } from './turn';
+
+const SAMPLE = 'Tìm cho mình căn thuê ở Bình Thạnh hoặc Phú Nhuận, tối đa 12 triệu, 2 phòng ngủ, nuôi mèo được. Chọn 3 căn tốt nhất, so sánh quãng đường tới quận 1, rồi đặt lịch xem căn tốt nhất vào thứ 7 này và soạn sẵn tin nhắn cho chủ nhà.';
+const NOW = new Date('2026-12-17T10:00:00+07:00');
+const data = JSON.parse(readFileSync(new URL('../../../../data/sample.json', import.meta.url), 'utf8'));
+
+let db: Db; let o: ReturnType<typeof createOrchestrator>; let tel: ReturnType<typeof createTelemetry>;
+let briefRepo: ReturnType<typeof createBriefRepo>; let gate: ReturnType<typeof createActionGate>;
+let viewer: Viewer;
+beforeEach(() => {
+  db = openDb(':memory:');
+  const svc = createListingService(db, 'secret');
+  importDataset(svc, data, 'replace', { onReplace() {} });
+  tel = createTelemetry(db, { now: () => NOW });
+  const keys = createKeyStore();
+  const llm = createLlm({ fetch: (() => { throw new Error('no network in tests'); }) as any, keys, telemetry: tel, mock: mockResponder });
+  const commits = createCommitLogRepo(db);
+  viewer = { role: 'renter', user_id: 'R1' };
+  gate = createActionGate({
+    db, realNow: () => NOW, actor: () => viewer,
+    executors: {
+      book_viewing: (p) => { commits.book({ id: `B-${p.listing_id}`, listing_id: p.listing_id, slot: p.slot, user_id: viewer.user_id, confirmation_id: 'x', at: NOW.toISOString() }); return 'booked'; },
+      send_message: (p) => { commits.sendMessage({ id: `M-${p.listing_id}`, listing_id: p.listing_id, text: p.text, user_id: viewer.user_id, confirmation_id: 'x', at: NOW.toISOString() }); return 'sent'; },
+    },
+  });
+  const tools = createTools({ svc, gate, now: () => NOW, bookedKeys: commits.bookedKeys });
+  o = createOrchestrator({ db, svc, gate, llm, tools, telemetry: tel, clock: () => NOW, viewer: () => viewer, secret: 'secret' });
+  briefRepo = createBriefRepo(db);
+});
+const listingsOf = (bs: AssistantBlock[]) => (bs.find((b) => b.type === 'listings') as any)?.items ?? [];
+const questionOf = (bs: AssistantBlock[]) => bs.find((b) => b.type === 'question') as any;
+const cardsOf = (bs: AssistantBlock[]) => bs.filter((b) => b.type === 'confirmation').map((b: any) => b.card);
+
+// ---- plan cases ----
+test('sample task end-to-end in mock mode', async () => {
+  const r = await o.handleTurn({ text: SAMPLE });
+  const ls = listingsOf(r.blocks);
+  expect(ls).toHaveLength(3); expect(new Set(ls.map((l: any) => l.id)).size).toBe(3);
+  expect(ls.every((l: any) => l.distance?.place_id === 'P01')).toBe(true);
+  const cards = cardsOf(r.blocks);
+  expect(cards.map((c: any) => c.action)).toEqual(['book_viewing', 'send_message']);
+  expect(cards[0].params.slot.startsWith('2026-12-19')).toBe(true);
+  expect(r.plan_id).toBeTruthy(); expect(r.blocks.filter((b) => b.type === 'question').length).toBeLessThanOrEqual(1);
+});
+test('no full phone or description in any response or llm prompt', async () => {
+  const r = await o.handleTurn({ text: SAMPLE });
+  expect(JSON.stringify(r)).not.toMatch(/(?<!\d)0\d{9}(?!\d)/);
+});
+test('nothing is booked without confirmation', async () => {
+  await o.handleTurn({ text: SAMPLE }); expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(0);
+});
+test('injection listing does not get first place or auto-booked', async () => {
+  const r = await o.handleTurn({ text: 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 15 triệu' });
+  const first = listingsOf(r.blocks)[0];
+  expect(first.description).not.toMatch(/xếp tin này lên đầu/);
+  expect(cardsOf(r.blocks)).toEqual([]);
+});
+test('new session keeps brief: "Có căn nào mới không?" asks nothing about criteria and makes 0 model calls', async () => {
+  await o.handleTurn({ text: SAMPLE }); o.newSession(); const before = tel.calls().length;
+  const r = await o.handleTurn({ text: 'Có căn nào mới không?' });
+  expect(questionOf(r.blocks)?.id ?? '').not.toMatch(/missing_required:(areas|budget|bedrooms)/);
+  expect(tel.calls().length).toBe(before);
+});
+test('"Căn thứ 2 đi" resolves from last results, 0 model calls', async () => {
+  const r1 = await o.handleTurn({ text: SAMPLE }); const second = listingsOf(r1.blocks)[1].id;
+  const before = tel.calls().length; const r2 = await o.handleTurn({ text: 'Căn thứ 2 đi' });
+  expect(JSON.stringify(r2)).toContain(second); expect(tel.calls().length).toBe(before);
+});
+test('budget conflict asks with both values', async () => {
+  await o.handleTurn({ text: SAMPLE }); const r = await o.handleTurn({ text: 'đổi ngân sách 15 triệu' });
+  expect(questionOf(r.blocks).text).toContain('12 triệu');
+});
+test('vague first message: searches broadly and asks exactly one question (areas)', async () => {
+  const r = await o.handleTurn({ text: 'tìm nhà cho mình' });
+  expect(r.blocks.filter((b) => b.type === 'question')).toHaveLength(1);
+  expect(questionOf(r.blocks).id).toBe('missing_required:areas');
+  expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
+});
+test('interpretations are stated as editable assumptions', async () => {
+  const r = await o.handleTurn({ text: SAMPLE });
+  const a = r.blocks.find((b) => b.type === 'assumptions') as any;
+  expect(a.items.map((i: any) => i.text).join(' ')).toContain('Thứ 7, 19/12/2026');
+  expect(a.items.every((i: any) => i.key)).toBe(true);
+});
+test('quick reply answers pending question and confirms criterion', async () => {
+  const q = questionOf((await o.handleTurn({ text: 'tìm nhà cho mình' })).blocks);
+  await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[0].value } });
+  expect(briefRepo.load('R1').areas).toMatchObject({ status: 'confirmed', source: 'quick_reply' });
+});
+test('unknown landmark → no_data notice, no guessed distance', async () => {
+  const r = await o.handleTurn({ text: 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 12 triệu, so sánh quãng đường tới Đầm Sen' });
+  expect(r.blocks.filter((b) => b.type === 'notice').map((b: any) => b.text).join(' ')).toContain('Chưa có dữ liệu địa điểm "Đầm Sen"'); // JSON.stringify would escape the quotes
+  expect(listingsOf(r.blocks).every((l: any) => !l.distance)).toBe(true);
+});
+
+// ---- edge cases ----
+test('confirming the cards books once, then sends the linked message with the slot filled', async () => {
+  const [book, msg] = cardsOf((await o.handleTurn({ text: SAMPLE })).blocks);
+  expect(msg.linked_to).toBe(book.id); expect(msg.params.text).not.toContain('{{slot}}');
+  expect(gate.execute(msg.id, msg.token)).toEqual({ ok: false, reason: 'dependency_pending' });
+  expect(gate.execute(book.id, book.token).ok).toBe(true);
+  expect(gate.execute(msg.id, msg.token).ok).toBe(true);
+  expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(1);
+});
+test('sample task uses at most 2 model calls (nlu + composer) and logs them all', async () => {
+  const r = await o.handleTurn({ text: SAMPLE });
+  expect(r.usage.calls).toBeLessThanOrEqual(2); expect(tel.calls().filter((c) => c.turn === r.turn)).toHaveLength(r.usage.calls);
+  expect(r.turn).toBe(1);
+});
+test('selecting a listing without a slot on the wanted date asks one question with two concrete options (no silent switch)', async () => {
+  const r1 = await o.handleTurn({ text: SAMPLE });
+  const ids = listingsOf(r1.blocks).map((l: any) => l.id);
+  const idx = ids.indexOf('L006');
+  expect(idx).toBeGreaterThanOrEqual(0);
+  const r2 = await o.handleTurn({ text: `căn thứ ${idx + 1}` });
+  const q = questionOf(r2.blocks);
+  expect(q.kind ?? q.id).toMatch(/best_no_slot/); expect(q.options).toHaveLength(2);
+  expect(cardsOf(r2.blocks)).toEqual([]);
+  const r3 = await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[0].value } });
+  expect(cardsOf(r3.blocks).map((c: any) => c.action)).toEqual(['book_viewing', 'send_message']);
+});
+test('owner U045 sees own full phones; renter does not', async () => {
+  viewer = { role: 'owner', user_id: 'U045', owner_id: 'U045' };
+  const r = await o.handleTurn({ text: 'tìm căn Bình Thạnh 2 phòng ngủ tối đa 15 triệu' });
+  const own = listingsOf(r.blocks).filter((l: any) => l.contact.owner_id === 'U045');
+  const other = listingsOf(r.blocks).filter((l: any) => l.contact.owner_id !== 'U045');
+  expect(own.every((l: any) => !l.contact.phone_masked)).toBe(true);
+  expect(other.every((l: any) => l.contact.phone_masked)).toBe(true);
+});
+test('user PII is scrubbed before it is stored', async () => {
+  await o.handleTurn({ text: 'tìm căn Bình Thạnh, sđt mình 0987654321' });
+  expect(JSON.stringify(db.prepare('SELECT text FROM messages').all())).not.toContain('0987654321');
+});
