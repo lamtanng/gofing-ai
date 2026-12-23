@@ -518,7 +518,7 @@ NluOutput = {
         // goals còn nhận "list" (bổ sung 23/12/2026): câu hỏi thông tin trên mọi căn đang hiện. Dữ liệu gửi kèm có state.owners: tên chủ nhà của các căn đang hiện.
   goals: string[],            // 'type[:arg]': search | rank:N | distance:landmark | book:best|ref|ref:N|id:Lxxx | draft_message:<target> (code đối chiếu target với câu gốc)
   patch: { key: BriefKey, raw: string, value?: number | string[], mode: 'explicit'|'inferred' }[],  // cụm gốc; value: xem ghi chú dưới
-  refs:  { raw: string, index?: number }[],
+  refs:  { raw: string, by?: 'current'|'order'|'owner'|'all'|'other', owner?: string, index?: number }[],  // bổ sung 23/12/2026: model gắn nhãn cách chỉ căn, code tra ra căn; index chỉ đi với order
   places_raw: string[],        // "quận 1" → code map sang places hoặc báo no_data
   answer?: number,             // số thứ tự lựa chọn của câu hỏi đang chờ; code kiểm tra (bổ sung 23/12/2026)
   vague: { key: string, raw: string }[]
