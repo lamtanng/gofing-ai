@@ -52,3 +52,9 @@ test.each(['đổi sang thứ 3 nha', 'sang thứ 3', 'doi sang thu 3', 'chuyen 
   const r = resolveDateTime(t, THU)!; expect(r.date).toBeTruthy(); expect(r.time_range).toBeUndefined();
 });
 test.each(['sáng thứ 3', 'sang thu 3', 'thứ 3 buổi sang', 'đổi sang sáng thứ 3'])('"%s": still a morning', (t) => expect(resolveDateTime(t, THU)?.time_range?.[0]).toBe('08:00'));
+
+test('English day names', () => {
+  expect(resolveDateTime('book viewing căn đầu Saturday nha', THU)?.date).toBe('2026-12-19');
+  expect(resolveDateTime('sunday', THU)).toMatchObject({ date: '2026-12-20', vague: false });
+  expect(resolveDateTime('next monday', THU)?.date).toBe('2026-12-21');
+});

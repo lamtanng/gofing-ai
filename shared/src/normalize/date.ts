@@ -33,6 +33,7 @@ const monIdx = (weekday: number) => (weekday + 6) % 7; // Monday = 0 … Sunday 
 
 const WD_LONG = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 const WD_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const EN_DAY: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
 const WD_WORD: Record<string, number> = { '2': 1, hai: 1, '3': 2, ba: 2, '4': 3, tu: 3, '5': 4, nam: 4, '6': 5, sau: 5, '7': 6, bay: 6 };
 
 export const toVnIso = (date: string, time: string) => `${date}T${time}:00+07:00`;
@@ -93,9 +94,10 @@ function resolveDate(lower: string, f: string, now: Date): { date?: string; alt_
   }
 
   const wd = /\b(?:thu\s*(2|3|4|5|6|7|hai|ba|tu|nam|sau|bay)|t([2-7])|(chu nhat|cn))\b(?:\s*(nay|tuan sau|tuan toi))?/.exec(f);
-  if (wd) {
-    const target = wd[3] ? 0 : wd[2] ? WD_WORD[wd[2]] : WD_WORD[wd[1]];
-    const nextWeek = wd[4] === 'tuan sau' || wd[4] === 'tuan toi';
+  const en = wd ? null : /\b(next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.exec(f); // mixed-language chat
+  if (wd || en) {
+    const target = en ? EN_DAY[en[2]] : wd![3] ? 0 : wd![2] ? WD_WORD[wd![2]] : WD_WORD[wd![1]];
+    const nextWeek = en ? !!en[1] : wd![4] === 'tuan sau' || wd![4] === 'tuan toi';
     if (nextWeek) return { date: addDays(monday, 7 + monIdx(target)), vague: false };
     if (target === p.weekday) return { date: today, alt_date: addDays(today, 7), vague: false };
     const date = monIdx(target) > monIdx(p.weekday) ? addDays(monday, monIdx(target)) : addDays(monday, 7 + monIdx(target));
