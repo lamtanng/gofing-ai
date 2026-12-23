@@ -61,3 +61,22 @@ test('listing questions are also measured when the listing is named by its owner
   expect(info.filter((c) => c.want.goals?.includes('list')).length).toBeGreaterThanOrEqual(2);
   for (const c of CASES) if (c.ctx?.owners) expect(c.ctx.owners.length, c.id).toBe(c.ctx.list);
 });
+test('a listing pointed at by its owner counts for the positions that owner has on screen', () => {
+  const owners = ['Anh Phúc', 'Chị Lan', 'Chị Lan'];
+  expect(grade({ refs: [0] }, out({ refs: [{ raw: 'căn của a Phúc', by: 'owner', owner: 'Anh Phúc' }] }), undefined, owners)).toEqual([]);
+  expect(grade({ refs: [1, 2] }, out({ refs: [{ raw: 'bên chị Lan', by: 'owner' }] }), undefined, owners)).toEqual([]);
+  expect(grade({ refs: [0] }, out({ refs: [{ raw: 'bên chị Lan', by: 'owner', owner: 'Chị Lan' }] }), undefined, owners)).toEqual(['thiếu căn thứ 1']);
+});
+test('"every listing shown" said as a reference counts as the list goal', () => {
+  expect(grade({ goals: ['list'] }, out({ refs: [{ raw: 'căn nào', by: 'all' }] }))).toEqual([]);
+  expect(grade({ noGoals: ['list'] }, out({ refs: [{ raw: 'căn nào', by: 'all' }] }))).toEqual(['thừa việc list']);
+});
+test('the way a listing is pointed at is graded, and a position where none belongs is a miss', () => {
+  expect(grade({ by: ['current'], noIndex: true }, out({ refs: [{ raw: 'căn này', by: 'current' }] }))).toEqual([]);
+  expect(grade({ by: ['current'], noIndex: true }, out({ refs: [{ raw: 'căn này', index: 1 }] }))).toEqual(['thiếu cách chỉ căn current', 'thừa số thứ tự căn (căn thứ 2)']);
+});
+test('the open listing and the owners are measured: "this one" with a listing open, and a listing named by owner and price', () => {
+  expect(CASES.some((c) => c.want.by?.includes('current') && c.want.noIndex && c.ctx?.focus)).toBe(true);
+  expect(CASES.filter((c) => c.want.noIndex).length).toBeGreaterThanOrEqual(3);
+  expect(CASES.some((c) => c.ctx?.owners && c.want.refs?.length && c.want.noGoals?.includes('list'))).toBe(true);
+});

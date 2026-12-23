@@ -53,11 +53,12 @@ async function play(c: Case): Promise<Row> {
   // The same screen state the app would send: listings shown, the open one, and Saturday's viewing when a card waits or is confirmed.
   const state: ScreenState = { list: c.ctx?.list ?? 0, ...(c.ctx?.focus && { focus: c.ctx.focus }), ...(c.ctx?.booking && { card: 'T7 19/12 10:00' }), ...(c.ctx?.booked && { booked: 'T7 19/12 10:00' }), ...(c.ctx?.owners && { owners: c.ctx.owners }) };
   const { output, source } = await runNlu(llm, { text, briefSummary: c.ctx?.brief ?? '', recent: c.ctx?.recent ?? [], state });
-  const final = reconcile(output, text, { lastResults: listingIds.slice(0, c.ctx?.list ?? 0), listingIds, places: seed.places, booking: !!c.ctx?.booking }).nlu;
+  const final = reconcile(output, text, { lastResults: listingIds.slice(0, c.ctx?.list ?? 0), listingIds, places: seed.places, booking: !!c.ctx?.booking,
+    owners: (c.ctx?.owners ?? []).map((name, i) => ({ id: listingIds[i], name })) }).nlu;
   const values = Object.fromEntries(normalizePatch(final, NOW, seed.places).items.map((i) => [i.key, i.value]));
   // A reading that came from the rule parser because the model failed twice is not the model's: it counts as a miss.
-  const missModel = source !== 'rule' ? grade(c.want, output) : [raw.at(-1)?.startsWith('ERROR') ? 'gọi model lỗi (chưa phải model đọc sai)' : 'model không trả được JSON hợp lệ'];
-  return { id: c.id, label: c.label, set: c.set, text: c.text, source, raw, model: output, final, values, missModel, missFinal: grade(c.want, final, values) };
+  const missModel = source !== 'rule' ? grade(c.want, output, undefined, c.ctx?.owners) : [raw.at(-1)?.startsWith('ERROR') ? 'gọi model lỗi (chưa phải model đọc sai)' : 'model không trả được JSON hợp lệ'];
+  return { id: c.id, label: c.label, set: c.set, text: c.text, source, raw, model: output, final, values, missModel, missFinal: grade(c.want, final, values, c.ctx?.owners) };
 }
 
 const want = process.argv.slice(2);

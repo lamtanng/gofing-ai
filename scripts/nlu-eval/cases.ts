@@ -104,6 +104,12 @@ export const CASES: Case[] = [
   dev('ask_listing_info', 5, 'căn nào cho nuôi thú cưng nữa?', { intent: ['ask_listing_info'], goals: ['list'], noGoals: ['search'], noKeys: ['pet'] }, { ...OPEN, owners: OWNED.owners }),
   fresh('ask_listing_info', 4, 'bên chị Lan có chỗ để xe không', { intent: ['ask_listing_info'], refs: [1, 2], noGoals: ['search', 'book'] }, OWNED),
   fresh('ask_listing_info', 5, 'mấy căn này căn nào có thang máy', { intent: ['ask_listing_info'], goals: ['list'], noGoals: ['search'] }, LIST),
+  // how the listing is pointed at (hand test 23/12: the model said "the whole list" for an owner's listing, and wrote the open listing's number as a position)
+  dev('ask_listing_info', 6, 'căn 7.5 tr của a Phúc có cho nuôi pet k', { intent: ['ask_listing_info'], refs: [0], noGoals: ['search', 'list', 'book'], noKeys: ['budget_max_vnd', 'pet'] }, OWNED),
+  dev('select', 5, 'lấy căn này đi', { intent: ['select', 'book'], by: ['current'], noIndex: true, noGoals: ['search'] }, { ...OWNED, focus: 1, recent: ['căn của a Phúc á'] }),
+  fresh('ask_listing_info', 6, 'nó có ban công không', { intent: ['ask_listing_info'], by: ['current'], noIndex: true, noGoals: ['search', 'list'] }, { ...OPEN, owners: OWNED.owners }),
+  fresh('ask_listing_info', 7, 'cái căn ở Phú Nhuận rẻ rẻ đó có thang máy k', { intent: ['ask_listing_info'], noIndex: true, noGoals: ['search', 'list'], noKeys: ['areas'] }, { ...OWNED, focus: 3 }),
+  fresh('select', 5, 'chốt căn bên chị Lan nha', { intent: ['select', 'book'], refs: [1, 2], noGoals: ['search'] }, OWNED),
 
   // ---- smalltalk: nothing to do with finding a home ----
   dev('smalltalk', 1, 'bạn là ai á', { intent: ['smalltalk'], noGoals: ['search'] }),

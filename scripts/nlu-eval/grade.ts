@@ -16,8 +16,12 @@ export type Want = {
   keys?: BriefKey[]; noKeys?: BriefKey[];
   /** a place must be read whose words contain this (accents ignored); null = no place at all */
   place?: string | null;
-  /** 0-based positions of the listings pointed at */
+  /** 0-based positions of the listings pointed at: by position, or by the owner who has that listing (ctx.owners) */
   refs?: number[];
+  /** ways of pointing at a listing that must be there (see REF_WAYS) */
+  by?: NonNullable<NluOutput['refs'][number]['by']>[];
+  /** no reference may carry a position: "căn này" with a number next to it makes the app act on another listing */
+  noIndex?: boolean;
   /** districts ruled out, by their normalized names: exactly these */
   exclude?: string[];
   /** values after code normalized the reading; [min, max] for an amount said loosely */
@@ -34,11 +38,12 @@ const same = (got: unknown, want: unknown): boolean =>
   : got === want;
 
 /** What the reading misses, in the user's language; empty when it meets every expectation. `values` only for a normalized reading. */
-export function grade(want: Want, nlu: NluOutput, values?: Record<string, unknown>): string[] {
+export function grade(want: Want, nlu: NluOutput, values?: Record<string, unknown>, owners: string[] = []): string[] {
   const miss: string[] = [];
   if (want.intent && !want.intent.includes(nlu.intent)) miss.push(`nhãn ${nlu.intent}, cần ${want.intent.join('|')}`);
   const types = new Set(nlu.goals.map((g) => g.split(':')[0]));
   if (nlu.intent === 'ask_distance') types.add('distance'); // the label alone makes the app measure
+  if (nlu.refs.some((r) => r.by === 'all')) types.add('list'); // "every listing shown" is said as a reference
   for (const g of want.goals ?? []) if (!types.has(g)) miss.push(`thiếu việc ${g}`);
   for (const g of want.noGoals ?? []) if (types.has(g)) miss.push(`thừa việc ${g}`);
   const inPatch = new Set<string>(nlu.patch.map((p) => p.key));
@@ -48,7 +53,12 @@ export function grade(want: Want, nlu: NluOutput, values?: Record<string, unknow
   const places = [...nlu.places_raw, ...nlu.patch.filter((p) => p.key === 'landmark').map((p) => p.raw)];
   if (want.place === null) for (const p of places) miss.push(`thừa địa điểm "${p}"`);
   else if (want.place !== undefined && !places.some((p) => fold(p).includes(fold(want.place!)))) miss.push(`thiếu địa điểm "${want.place}"`);
-  for (const i of want.refs ?? []) if (!nlu.refs.some((r) => r.index === i)) miss.push(`thiếu căn thứ ${i + 1}`);
+  // An owner is named, not counted: the reference covers every listing whose owner's name (last word) is in its words.
+  const names = (r: NluOutput['refs'][number]) => new Set(fold(`${r.owner ?? ''} ${r.raw}`).split(/[^a-z0-9]+/));
+  const owns = (r: NluOutput['refs'][number], i: number) => r.by === 'owner' && !!owners[i] && names(r).has(fold(owners[i]).split(' ').at(-1)!);
+  for (const i of want.refs ?? []) if (!nlu.refs.some((r) => r.index === i || owns(r, i))) miss.push(`thiếu căn thứ ${i + 1}`);
+  for (const way of want.by ?? []) if (!nlu.refs.some((r) => r.by === way)) miss.push(`thiếu cách chỉ căn ${way}`);
+  if (want.noIndex) for (const r of nlu.refs) if (r.index !== undefined) miss.push(`thừa số thứ tự căn (căn thứ ${r.index + 1})`);
   if (want.exclude) {
     const got = new Set((nlu.exclude_areas ?? []).map((a) => normalizeArea(a) ?? a));
     for (const a of want.exclude) if (!got.has(a)) miss.push(`thiếu quận bị loại ${a}`);
