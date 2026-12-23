@@ -16,9 +16,10 @@ export type PendingChoice = { question: string; options: string[] };
 
 /**
  * What the user is looking at, so the model can tell "these listings" from a new search. Built by code from the session:
- * list = how many listings are shown, focus = position (from 1) of the one that is open, card = the viewing awaiting confirmation.
+ * list = how many listings are shown, focus = position (from 1) of the one that is open, card = the viewing awaiting
+ * confirmation, booked = the viewing already confirmed (so "is it done?" has something to refer to).
  */
-export type ScreenState = { list: number; focus?: number; card?: string };
+export type ScreenState = { list: number; focus?: number; card?: string; booked?: string };
 
 /**
  * Understand a free-form message with the model (raw spans only). Invalid JSON gets one retry
@@ -29,11 +30,12 @@ export async function runNlu(
 ): Promise<{ output: NluOutput; source: 'model' | 'rule'; call_ids: string[]; /** the provider could not be reached */ failed?: boolean }> {
   const text = i.text.slice(0, MAX_TEXT);
   const p = i.pending?.options.length ? i.pending : undefined;
-  const st = i.state && (i.state.list > 0 || i.state.card) ? i.state : undefined;
+  const st = i.state && (i.state.list > 0 || i.state.card || i.state.booked) ? i.state : undefined;
   const state = st && {
     list: st.list,
     ...(Number.isInteger(st.focus) && st.focus! >= 1 && st.focus! <= st.list && { focus: st.focus }),
     ...(st.card && { card: clean(st.card, 40).trim() }),
+    ...(st.booked && { booked: clean(st.booked, 40).trim() }),
   };
   const user = wrapData({
     brief: i.briefSummary.slice(0, 300), recent: i.recent.slice(-MAX_RECENT).map((r) => r.slice(0, 120)),
