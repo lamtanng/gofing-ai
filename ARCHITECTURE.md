@@ -513,7 +513,7 @@ Chỉ là **ước lượng** bằng chính hàm `estimateTokens` của dự án
 | composer (S8) | ~143 | ~137 (3 thẻ rút gọn) | ~280 | 450 | 900 / 450 |
 | **Tổng** | | | **~608** | **≤ 650** | 1920 / 780 (có dự phòng) |
 
-Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 612 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
+Chạy trọn nhiệm vụ mẫu qua app (`scripts/estimate-token-log.ts`, xem Phụ lục B) ra **2 lần gọi, 622 input / 244 output** (ước lượng từ prompt thật đã gửi), so với `total_budget` 1920 / 780. Số đo của provider thật chưa có.
 
 ---
 
@@ -648,7 +648,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau Task 22: **65 file, 638 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **65 file, 675 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
@@ -1263,8 +1263,8 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | call_id | turn | agent | subtask_id | purpose | input_tokens | cached_input_tokens | output_tokens | usage_source | retry_of | latency_ms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `c-e69988c4…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 328 | 0 | 128 | estimated | — | 21 |
-| `c-e2011a54…` | 1 | composer | S8 | compose | 284 | 0 | 116 | estimated | — | 1 |
+| `c-19738939…` | 1 | nlu | — (trước khi lập plan; S1 trỏ về call này) | nlu | 328 | 0 | 128 | estimated | — | 24 |
+| `c-1f3a48b0…` | 1 | composer | S8 | compose | 294 | 0 | 116 | estimated | — | 1 |
 
 **Subtask so với ngân sách (`tasks[].subtasks[]`)**
 
@@ -1277,7 +1277,7 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 | S5 | code:geo | done | 0 | 0 |
 | S6 | code:slots | done | 0 | 0 |
 | S7 | code:decide | done | 0 | 0 |
-| S8 | model:composer | done | 400 | 1350 |
+| S8 | model:composer | done | 410 | 1350 |
 | S9 | gate | waiting_confirmation | 0 | 0 |
 | S10 | gate | waiting_confirmation | 0 | 0 |
 
@@ -1285,4 +1285,4 @@ Sinh bằng `buildPlan({ task_id: 'T1', goals })` với `goals` do `ruleParse` t
 
 | calls | input_tokens | output_tokens | total_tokens | cache_hits | So với total_budget (1920 + 780) |
 |---|---|---|---|---|---|
-| 2 | 612 | 244 | 856 | 0 | 32% input, 31% output |
+| 2 | 622 | 244 | 866 | 0 | 32% input, 31% output |
