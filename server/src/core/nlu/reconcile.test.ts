@@ -105,7 +105,7 @@ test('a listing named by its owner is looked up in the list on screen, whatever 
 test('a reference the model gives must be words of the message that are not the viewing day or time', () => {
   const when = [{ key: 'viewing_date' as const, raw: 'T7 tuần này', mode: 'explicit' as const }, { key: 'viewing_time' as const, raw: '18h', mode: 'explicit' as const }];
   for (const raw of ['T7 tuần này 18h', 'tôi', '18h']) expect(rec('vào T7 tuần này 18h đc k', { intent: 'book', goals: ['book:ref'], refs: [{ raw, index: 0 }], patch: when }).nlu.refs).toEqual([]);
-  expect(rec('lấy căn ở giữa nha', { intent: 'select', refs: [{ raw: 'căn ở giữa', index: 1 }] }).nlu.refs).toEqual([{ raw: 'căn ở giữa', index: 1 }]);
+  expect(rec('lấy căn ở giữa nha', { intent: 'select', refs: [{ raw: 'căn ở giữa', by: 'order', index: 1 }] }).nlu.refs).toEqual([{ raw: 'căn ở giữa', by: 'order', index: 1 }]);
 });
 test('asking whether the booking is done is not a request to book', () => {
   expect(rec('đặt lịch được chưa bạn', { intent: 'ask_status' }).nlu.goals).toEqual([]);
@@ -151,4 +151,39 @@ test('a status question stays one: no day in it, or a day while a viewing is boo
 test('a question about free slots or about distance never adds a booking of its own', () => {
   expect(rec('CN đặt lịch được không', { intent: 'ask_slots' }).nlu.goals).toEqual([]);
   expect(rec('căn nào gần chỗ đặt lịch khám', { intent: 'ask_distance' }).nlu.goals).toEqual([]);
+});
+
+// ---- how a listing is pointed at: the model labels the way, code looks the listing up ----
+const OWNERS = [{ id: 'A1', name: 'Anh Tài' }, { id: 'B2', name: 'Chị Lan (môi giới)' }, { id: 'C3', name: 'Chị Lan' }];
+const own = (text: string, refs: NluOutput['refs'], o: Partial<NluOutput> = {}) => rec(text, { intent: 'select', refs, ...o }, { owners: OWNERS }).nlu;
+test('"the one in view" never carries a position, whatever number the model wrote next to it', () => {
+  expect(own('lấy căn này đi', [{ raw: 'căn này', by: 'current', index: 1 }]).refs).toEqual([{ raw: 'căn này', by: 'current' }]);
+  expect(own('lấy căn này đi', [{ raw: 'căn này', index: 1 }]).refs).toEqual([{ raw: 'căn này' }]); // no label, no number in the words, no owner: nothing backs the position
+});
+test('a position counts when the model calls it an order or code reads a number in the words', () => {
+  expect(own('lấy căn ở giữa nha', [{ raw: 'căn ở giữa', by: 'order', index: 1 }]).refs).toEqual([{ raw: 'căn ở giữa', by: 'order', index: 1 }]);
+  expect(own('lấy căn 3 nha', [{ raw: 'căn 3', index: 0 }]).refs).toEqual([{ raw: 'căn 3', index: 2 }]);
+});
+test('a listing pointed at by its owner is looked up by name; the model does not count', () => {
+  expect(own('căn 7.5 tr của a Tài có cho nuôi pet k', [{ raw: 'căn 7.5 tr của a Tài', by: 'owner', owner: 'Anh Tài', index: 2 }]).refs).toEqual([{ raw: 'căn 7.5 tr của a Tài', by: 'owner', index: 0 }]);
+  expect(own('căn 7.5 tr của a Tài có cho nuôi pet k', [{ raw: 'căn của a Tài', by: 'owner', owner: 'Tài' }]).refs).toEqual([{ raw: 'căn của a Tài', by: 'owner', index: 0 }]); // the model's words are all in the message, not side by side
+  expect(own('can cua a Tai co cho nuoi pet k', [{ raw: 'can cua a Tai', by: 'owner' }]).refs).toEqual([{ raw: 'can cua a Tai', by: 'owner', index: 0 }]); // typed without accents, no owner field
+});
+test('an owner with two listings shown gives both; an owner who is not on screen gives a reference nothing answers', () => {
+  expect(own('bên chị Lan có chỗ để xe không', [{ raw: 'bên chị Lan', by: 'owner', owner: 'Chị Lan' }]).refs).toEqual([{ raw: 'bên chị Lan', by: 'owner', index: 1 }, { raw: 'bên chị Lan', by: 'owner', index: 2 }]);
+  expect(own('căn của anh Bình thì sao', [{ raw: 'căn của anh Bình', by: 'owner', owner: 'Anh Bình', index: 0 }]).refs).toEqual([{ raw: 'căn của anh Bình', by: 'other' }]);
+});
+test('with no label and no number, the owner named in the words decides; with no owner either, no position is kept', () => {
+  expect(own('lấy căn của a Tài á', [{ raw: 'căn của a Tài', index: 0 }]).refs).toEqual([{ raw: 'căn của a Tài', by: 'owner', index: 0 }]);
+  expect(own('lấy căn của a Tài á', [{ raw: 'căn của a Tài', index: 1 }]).refs).toEqual([{ raw: 'căn của a Tài', by: 'owner', index: 0 }]); // miscounted: the name decides
+  expect(own('lấy căn tại thủ đức á', [{ raw: 'căn tại thủ đức', index: 1 }]).refs).toEqual([{ raw: 'căn tại thủ đức' }]); // "tại" is not Tài
+});
+test('a question about every listing shown becomes the goal "list", unless the message also points at one', () => {
+  const all = own('căn nào cho nuôi mèo', [{ raw: 'căn nào', by: 'all' }], { intent: 'ask_listing_info' });
+  expect(all.refs).toEqual([]); expect(all.goals).toContain('list');
+  const one = own('căn của a Tài có cho nuôi pet k', [{ raw: 'căn', by: 'all' }, { raw: 'căn của a Tài', by: 'owner', owner: 'Anh Tài' }], { intent: 'ask_listing_info', goals: ['list'] });
+  expect(one.refs).toEqual([{ raw: 'căn của a Tài', by: 'owner', index: 0 }]); expect(one.goals).not.toContain('list');
+});
+test('a listing described by its price or features keeps no position and is not taken for the one in view', () => {
+  expect(own('căn 7.5 tr có cho nuôi pet k', [{ raw: 'căn 7.5 tr', by: 'other', index: 0 }]).refs).toEqual([{ raw: 'căn 7.5 tr', by: 'other' }]);
 });

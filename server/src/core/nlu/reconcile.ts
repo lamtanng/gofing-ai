@@ -40,6 +40,21 @@ function ownerNamed(f: string, owners: { id: string; name: string }[]): string |
   return hits.length === 1 ? hits[0].id : undefined;
 }
 
+/** The name an owner goes by: the last word ("Anh Tài" → "tài"), without a note in brackets. */
+const givenName = (name: string) => name.replace(/\(.*?\)/g, ' ').trim().split(/\s+/).at(-1)?.toLowerCase().normalize('NFC') ?? '';
+/**
+ * Positions on screen of the listings whose owner these words name. Accents are compared as written ("Tài" is not "tại");
+ * `loose` — for words the model itself called an owner — also tries without accents when that finds nothing.
+ */
+function ownedBy(words: string, ctx: ReconcileContext, loose: boolean): number[] {
+  const hit = (norm: (s: string) => string) => {
+    const said = new Set(words.toLowerCase().normalize('NFC').split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(norm));
+    return (ctx.owners ?? []).flatMap((o) => { const g = norm(givenName(o.name)); const i = ctx.lastResults.indexOf(o.id); return g && i >= 0 && said.has(g) ? [i] : []; });
+  };
+  const exact = hit((s) => s);
+  return exact.length || !loose ? exact : hit(fold);
+}
+
 /** "chọn 3 căn", "top 3": how many listings the message itself asks for. */
 function statedCount(f: string): number | null {
   const m = /\btop\s*(\d{1,2})\b/.exec(f) ?? /(?<![\w.,])(\d{1,2}|mot|hai|ba|bon|nam)\s+(?:can|cai|lua chon|phuong an)\b/.exec(f);
@@ -62,14 +77,29 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
     ?? (code.refs.length ? undefined : ownerNamed(f, ctx.owners ?? []));
   // The model's own reference counts only when it is words of the message that are not the viewing day or time.
   const when = nlu.patch.filter((p) => p.key.startsWith('viewing_')).map((p) => fold(p.raw)).filter(Boolean);
-  const pointsAt = (raw: string) => { const r = fold(raw).trim(); return !!r && f.includes(r) && !when.some((w) => r.includes(w) || w.includes(r)); };
-  // Every listing the words name ("căn 1 với căn 3"): the code's own reading, then each of the model's references, numbered
-  // by code when its words carry a number. A reference without a number ("căn đó") counts only when code read none.
-  const modelRefs = nlu.refs.filter((r) => pointsAt(r.raw)).map((r) => { const n = ruleParse(r.raw).refs[0]?.index; return n === undefined ? r : { ...r, index: n }; });
+  // "học Bách Khoa … gần trường" → the model says "trường Bách Khoa": its words are all in the message, in another order.
+  const said = new Set(f.split(/[^a-z0-9]+/).filter(Boolean));
+  const inWords = (r: string) => { const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length > 1 && ws.every((w) => said.has(w)); };
+  const pointsAt = (raw: string) => { const r = fold(raw).trim(); return !!r && (f.includes(r) || inWords(r)) && !when.some((w) => r.includes(w) || w.includes(r)); };
+  // How the message points at a listing is the model's reading (`by`); which listing that is, code looks up. A position
+  // counts when code reads a number in the words or the model calls it an order; an owner is found by name among the
+  // owners on screen (the model does not count); "the one in view" and a description never carry a position.
+  type Ref = NluOutput['refs'][number];
+  const modelRefs = nlu.refs.filter((r) => r.by !== 'all' && pointsAt(r.raw)).flatMap((r): Ref[] => {
+    const n = ruleParse(r.raw).refs[0]?.index;
+    const owned = r.by === 'owner' ? [ownedBy(r.owner ?? '', ctx, true), ownedBy(r.raw, ctx, true)].find((at) => at.length) ?? [] : !r.by && n === undefined ? ownedBy(r.raw, ctx, false) : [];
+    if (owned.length) return owned.map((index) => ({ raw: r.raw, by: 'owner' as const, index }));
+    if (r.by === 'owner') return [{ raw: r.raw, by: 'other' as const }]; // an owner who is not on screen: nothing to answer with
+    if (n !== undefined) return [{ raw: r.raw, ...(r.by && { by: r.by }), index: n }];
+    if (r.by === 'order') return [{ raw: r.raw, by: r.by, ...(r.index !== undefined && { index: r.index }) }];
+    return [{ raw: r.raw, ...(r.by && { by: r.by }) }];
+  });
   const refs = named ? [] : [...code.refs, ...modelRefs].filter((r, i, all) => (r.index === undefined ? !code.refs.length : all.findIndex((x) => x.index === r.index) === i));
+  // "căn nào cho nuôi mèo?": asked of every listing shown, unless the message also points at one.
+  const everyListing = (nlu.refs.some((r) => r.by === 'all') || nlu.goals.includes('list')) && !named && !refs.length;
   const target = named ? `id:${named}` : code.refs.length && !/\btot nhat\b/.test(f) ? `ref:${code.refs[0].index! + 1}` : null;
   const count = statedCount(f);
-  let goals = nlu.goals
+  let goals = [...nlu.goals.filter((g) => g !== 'list'), ...(everyListing ? ['list'] : [])]
     .map((g) => (target && /^(?:book|draft_message)(?::|$)/.test(g) ? `${g.split(':')[0]}:${target}` : g))
     .filter((g) => !g.startsWith('rank:') || Number(g.slice(5)) === count);
   if (ASKS_BOOKING.test(f) && !NOT_A_REQUEST.test(f) && !['smalltalk', 'ask_listing_info', 'ask_status', 'ask_slots', 'ask_distance'].includes(nlu.intent) && !goals.some((g) => g.startsWith('book'))) {
@@ -106,9 +136,6 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   // Which words are a place is the model's reading. Code only checks facts: the words are in the message (or name a
   // place we have data for), say more than "gần nhất", and are not the district the same message asks to live in.
   const home = new Set(patch.filter((p) => p.key === 'areas').flatMap((p) => findAreasInText(p.raw)));
-  // "học Bách Khoa … gần trường" → the model says "trường Bách Khoa": its words are all in the message, in another order.
-  const said = new Set(f.split(/[^a-z0-9]+/).filter(Boolean));
-  const inWords = (r: string) => { const ws = r.split(/[^a-z0-9]+/).filter(Boolean); return ws.length > 1 && ws.every((w) => said.has(w)); };
   const isPlace = (raw: string) => {
     const r = fold(raw).trim();
     const area = normalizeArea(raw);
