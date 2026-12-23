@@ -16,7 +16,7 @@ export function createCachedLlm(llm: LlmLike, onHit: (agent: string) => void) {
       const key = keyOf(req);
       if (req.retry_of) { const k = keyByCallId.get(req.retry_of); if (k) cache.delete(k); }
       const hit = req.retry_of ? undefined : cache.get(key);
-      if (hit) { onHit(req.agent); return { ...hit, call_id: '', cached: true, usage: { input: 0, output: 0, cached: 0 } }; }
+      if (hit) { onHit(req.agent); return { ...hit, call_id: '', call_ids: [], cached: true, usage: { input: 0, output: 0, cached: 0 } }; }
       const res = await llm.call(req);
       if (res.ok && !req.retry_of) { cache.set(key, res); keyByCallId.set(res.call_id, key); }
       return res;

@@ -3,7 +3,7 @@ import { formatVnd } from '@gofind/shared/normalize/money';
 import { fold } from '@gofind/shared/normalize/text';
 import { extractJson } from './extractJson';
 import { COMPOSER_SYSTEM, MAX_TOKENS, wrapData } from './prompts';
-import type { LlmLike } from './types';
+import { idsOf, type LlmLike } from './types';
 
 /** Fixed template copy (to be moved into core/reply/copy.ts when that module lands). */
 export const COMPOSER_COPY = {
@@ -73,7 +73,7 @@ export async function runComposer(
   let retry_of: string | undefined;
   for (const max_tokens of [base, Math.ceil(base * 1.5)]) {
     const r = await llm.call({ agent: 'composer', purpose: 'compose', subtask_id: opts.subtask_id, system: COMPOSER_SYSTEM, user, max_tokens, json: true, retry_of });
-    if (r.call_id) call_ids.push(r.call_id);
+    call_ids.push(...idsOf(r));
     if (!r.ok) break; // provider error: do not spend another call, fall back
     const parsed = ComposerOutputSchema.safeParse(extractJson(r.text));
     if (parsed.success && validateComposer(parsed.data, input)) return { output: parsed.data, source: 'model', call_ids };

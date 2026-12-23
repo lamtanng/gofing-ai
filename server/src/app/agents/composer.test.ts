@@ -66,3 +66,8 @@ test('template mentions every id, flags stale price, never says in-budget, fits 
   for (const a of ASK) expect(o.message).toContain(a);
   expect(validateComposer(o, { top: [card('L1', { stale: true }), card('L2')], best: 'L1', owner_name: 'Anh Minh', ask: ASK })).toBe(true);
 });
+test('every logged attempt is reported (client call_ids, e.g. json-mode fallback)', async () => {
+  const l = { async call() { return { ok: true as const, text: '{"compare":"L1","message":"hẹn {{slot}}"}', call_id: 'B', call_ids: ['A', 'B'], usage: { input: 1, output: 1, cached: 0 } }; } };
+  const r = await runComposer(l, { top: [card('L1')], best: 'L1', owner_name: 'A', ask: [] }, { compact: false, subtask_id: 'S8' });
+  expect(r.call_ids).toEqual(['A', 'B']);
+});
