@@ -110,7 +110,10 @@ function vagueValueQuestion(key: string | undefined, raw: string | undefined, da
   }
   if (key && MONEY_KEYS.has(key)) return { text: fill(COPY.vague_budget, { raw: quote(raw) }), options: moneyOptions(data) };
   if (key === 'viewing_time') return missingQuestion('viewing_time', data);
-  return { text: fill(COPY.vague_generic, { raw: quote(raw) }), options: [] };
+  const text = fill(COPY.vague_generic, { raw: quote(raw) });
+  if (key === 'pet') return { text, options: [{ label: COPY.pet_cat, value: 'cat' }, { label: COPY.pet_dog, value: 'dog' }, { label: COPY.pet_none, value: 'none' }] };
+  if (key === 'areas' || key === 'bedrooms') return { text, options: missingQuestion(key, data).options };
+  return { text, options: [] }; // nothing to offer: pickQuestion does not ask it
 }
 
 function staleQuestion(key: string, data: OptionSource): Pick<Question, 'text' | 'options'> {
@@ -172,6 +175,8 @@ export function pickQuestion(as: Ambiguity[], data: OptionSource): Question | nu
     }
   }
   const q: Question = { id: `${best.kind}:${best.key ?? ''}`, kind: best.kind, ...build(best, data) };
+  // "Bạn nói … cụ thể là thế nào?" with nothing to pick only stalls the chat: ask the next thing instead.
+  if (best.kind === 'vague_value' && !q.options.length) return pickQuestion(as.filter((a) => a !== best), data);
   if (best.key !== undefined) q.key = best.key;
   return q;
 }
