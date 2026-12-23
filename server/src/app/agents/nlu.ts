@@ -2,7 +2,7 @@ import { NluOutputSchema, type NluOutput } from '@gofind/shared/contracts';
 import { ruleParse } from '../../core/nlu/ruleParse';
 import { scrubPii } from '../../core/privacy/pii';
 import { extractJson } from './extractJson';
-import { MAX_TOKENS, NLU_ANSWER_RULE, NLU_SYSTEM, wrapData } from './prompts';
+import { MAX_TOKENS, NLU_ANSWER_RULE, NLU_STATE_RULE, NLU_SYSTEM, wrapData } from './prompts';
 import { idsOf, type LlmLike } from './types';
 
 const MAX_TEXT = 1000;
@@ -15,20 +15,33 @@ const clean = (s: string, max: number) => scrubPii(s).text.replace(/[<>]/g, '').
 export type PendingChoice = { question: string; options: string[] };
 
 /**
+ * What the user is looking at, so the model can tell "these listings" from a new search. Built by code from the session:
+ * list = how many listings are shown, focus = position (from 1) of the one that is open, card = the viewing awaiting confirmation.
+ */
+export type ScreenState = { list: number; focus?: number; card?: string };
+
+/**
  * Understand a free-form message with the model (raw spans only). Invalid JSON gets one retry
  * (max_tokens × 1.5, retry_of); still invalid, or a provider error → the rule parser. Text is already PII-scrubbed.
  */
 export async function runNlu(
-  llm: LlmLike, i: { text: string; briefSummary: string; recent: string[]; pending?: PendingChoice },
+  llm: LlmLike, i: { text: string; briefSummary: string; recent: string[]; pending?: PendingChoice; state?: ScreenState },
 ): Promise<{ output: NluOutput; source: 'model' | 'rule'; call_ids: string[]; /** the provider could not be reached */ failed?: boolean }> {
   const text = i.text.slice(0, MAX_TEXT);
   const p = i.pending?.options.length ? i.pending : undefined;
+  const st = i.state && (i.state.list > 0 || i.state.card) ? i.state : undefined;
+  const state = st && {
+    list: st.list,
+    ...(Number.isInteger(st.focus) && st.focus! >= 1 && st.focus! <= st.list && { focus: st.focus }),
+    ...(st.card && { card: clean(st.card, 40).trim() }),
+  };
   const user = wrapData({
     brief: i.briefSummary.slice(0, 300), recent: i.recent.slice(-MAX_RECENT).map((r) => r.slice(0, 120)),
+    ...(state && { state }),
     ...(p && { question: clean(p.question, 160), options: p.options.slice(0, MAX_OPTIONS).map((o, n) => `${n + 1}. ${clean(o, 40)}`) }),
     text,
   });
-  const system = p ? NLU_SYSTEM + NLU_ANSWER_RULE : NLU_SYSTEM;
+  const system = NLU_SYSTEM + (state ? NLU_STATE_RULE : '') + (p ? NLU_ANSWER_RULE : '');
   const call_ids: string[] = [];
   let retry_of: string | undefined;
   let failed = false;

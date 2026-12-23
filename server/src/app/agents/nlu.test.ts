@@ -1,6 +1,6 @@
 import { createCachedLlm } from './cachedLlm';
 import { runNlu } from './nlu';
-import { NLU_SYSTEM } from './prompts';
+import { NLU_ANSWER_RULE, NLU_STATE_RULE, NLU_SYSTEM } from './prompts';
 import { llmFailing, llmReturning } from './testkit';
 
 const validNluJson = JSON.stringify({ intent: 'search', goals: ['search'], patch: [{ key: 'areas', raw: 'Bình Thạnh', mode: 'explicit' }], refs: [], places_raw: [], vague: [] });
@@ -52,4 +52,28 @@ test('a pending question goes to the model with numbered options and its rule; w
   expect(l.reqs[0].system).toContain('"answer"');
   const plain = llmReturning([validNluJson]); await runNlu(plain, I);
   expect(plain.reqs[0].system).toBe(NLU_SYSTEM); expect(plain.reqs[0].user).not.toContain('options');
+});
+
+const sent = (l: ReturnType<typeof llmReturning>) => JSON.parse(l.reqs[0].user.replace(/^<data>|<\/data>$/g, ''));
+test('what is on screen goes to the model with its rule; nothing on screen adds nothing', async () => {
+  const l = llmReturning([validNluJson]);
+  await runNlu(l, { ...I, state: { list: 3, focus: 2, card: 'T7 19/12 10:00 <b> 0901234567' } });
+  expect(sent(l).state).toMatchObject({ list: 3, focus: 2 });
+  expect(sent(l).state.card).toMatch(/^T7 19\/12 10:00/); expect(sent(l).state.card).not.toMatch(/0901234567|</);
+  expect(l.reqs[0].system).toBe(NLU_SYSTEM + NLU_STATE_RULE);
+  for (const state of [undefined, { list: 0 }]) {
+    const plain = llmReturning([validNluJson]); await runNlu(plain, { ...I, ...(state && { state }) });
+    expect(plain.reqs[0].system).toBe(NLU_SYSTEM); expect(plain.reqs[0].user).not.toContain('state');
+  }
+});
+test('screen state: a focus outside the list is dropped; a waiting viewing alone is still sent', async () => {
+  const a = llmReturning([validNluJson]); await runNlu(a, { ...I, state: { list: 3, focus: 5 } });
+  expect(sent(a).state).toEqual({ list: 3 });
+  const b = llmReturning([validNluJson]); await runNlu(b, { ...I, state: { list: 0, card: 'CN 20/12 09:00' } });
+  expect(sent(b).state).toEqual({ list: 0, card: 'CN 20/12 09:00' });
+});
+test('screen state and a pending question each bring their own rule', async () => {
+  const l = llmReturning([validNluJson]);
+  await runNlu(l, { ...I, state: { list: 2 }, pending: { question: 'Xem ngày nào?', options: ['T7 19/12', 'CN 20/12'] } });
+  expect(l.reqs[0].system).toBe(NLU_SYSTEM + NLU_STATE_RULE + NLU_ANSWER_RULE);
 });
