@@ -816,7 +816,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     // the model names no search. A listing the message points at ("căn đó", "căn 2", an id) is never replaced by one.
     const bestOfSearch = !sameList && (homeChanged || !results.length) && !t.named && !nlu.refs.length && !t.unresolvedRefs.length
       && said.some((x) => /^(?:book|draft_message):best$/.test(x)) && !said.some((x) => x.split(':')[0] === 'search');
-    const stated = bestOfSearch ? ['search', ...said] : said;
+    // New criteria and a listing named by its id ("2PN Bình Thạnh dưới 12 triệu, đặt lịch xem căn L012"): the criteria are
+    // searched and saved, the card is for the listing named.
+    const namedWithCriteria = !sameList && homeChanged && !!t.named && said.some((x) => /^(?:book|draft_message):id:/.test(x)) && !said.some((x) => x.split(':')[0] === 'search');
+    const stated = bestOfSearch || namedWithCriteria ? ['search', ...said] : said;
     const plan = missingForSearch ? null : buildPlan({ task_id, goals: stated, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
     const goals = stated.length ? stated : [GOAL_OF[intent] ?? ''];
     const g = new Set(goals.map((x) => x.split(':')[0]));

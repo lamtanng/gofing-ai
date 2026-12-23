@@ -1229,3 +1229,16 @@ test('each turn keeps what the model read and what code made of it; nothing that
   expect(JSON.stringify(last)).not.toContain('0901234567');
   expect(o.readings.byTask(tel.ctx().task_id)[0].source).toBe('mock'); // no model configured: the mock responder read it
 });
+
+// ---- found in the real-model run of 24/12 (journeys replayed from its answers) ----
+test('criteria and "đặt lịch xem căn <mã>" in one message: the criteria are saved and the card is for that listing, even when the model names no search', async () => {
+  const r = await withNlu({ intent: 'book', goals: ['book:ref'], patch: [
+    { key: 'areas', raw: 'Bình Thạnh', value: ['Bình Thạnh'], mode: 'explicit' }, { key: 'budget_max_vnd', raw: 'dưới 12 triệu', plain: '12 triệu', mode: 'explicit' },
+    { key: 'bedrooms', raw: '2PN', mode: 'explicit' }, { key: 'pet', raw: 'nuôi mèo', value: 'cat', mode: 'explicit' }, { key: 'viewing_date', raw: 'thứ 7', mode: 'inferred' }] as any,
+    refs: [{ raw: 'căn L012', index: 0 }],
+  }).handleTurn({ text: '2PN Bình Thạnh dưới 12 triệu nuôi mèo, đặt lịch xem căn L012 thứ 7 giúp mình' });
+  const cards = cardsOf(r.blocks);
+  expect(cards.map((c: any) => c.action)).toContain('book_viewing');
+  expect(cards[0].params.listing_id).toBe('L012'); expect(cards[0].params.slot.startsWith('2026-12-19')).toBe(true);
+  expect(briefRepo.load('R1').areas).toMatchObject({ value: ['Bình Thạnh'] });
+});
