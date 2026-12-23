@@ -114,3 +114,7 @@ test('a question about a listing on the list is a question, not a selection or a
 test('"nhắn chủ nhà" asks for a message draft', () => {
   expect(ruleParse('đặt lịch xem căn tốt nhất thứ 7 và nhắn chủ nhà').goals).toEqual(['book:best', 'draft_message:best']);
 });
+test('asking whether a viewing is possible is a viewing request, not a question about the listing', () => {
+  expect(ruleParse('ok vậy qua xem căn đầu tiên thứ 7 này được không').intent).toBe('select');
+  expect(ruleParse('cuối tuần mình rảnh, qua xem căn 1 được không').intent).toBe('select');
+});
