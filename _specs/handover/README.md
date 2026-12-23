@@ -12,3 +12,8 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 6 | listingService + nạp dữ liệu | ✅ Xong | `npx vitest run server/src/infra/listings` → 15/15 (+features 5, repo 1) | [task-06](task-06-listings.md) |
 | 10 | State machine Search Brief + repo | ✅ Xong (agent song song) | `npx vitest run server/src/core/brief server/src/infra/repos` → 35/35 | [task-10](task-10-brief.md) |
 | 11 | Phát hiện chỗ chưa rõ, chọn câu hỏi, copy | ✅ Xong (agent song song) | `npx vitest run server/src/core/clarify server/src/core/reply` → 28/28 | [task-11](task-11-clarify.md) |
+| 7 | Khu vực, mốc địa điểm, quãng đường | ✅ Xong (agent song song) | `npx vitest run server/src/core/geo` → 64/64 | [task-07](task-07-geo.md) |
+| 9 | Lọc, xếp hạng, slot xem nhà | ✅ Xong (agent song song) | `npx vitest run server/src/core/search` → 52/52 | [task-09](task-09-filter-rank-slots.md) |
+| 19 | Khung web, toolbar giám khảo, Cài đặt | ✅ Xong (agent song song) | `npm test` (web) + `npm run build -w web` | [task-19](task-19-web-shell.md) |
+| 20 | Màn hình Chat | ✅ Xong (agent song song) | `npm test` (web) | [task-20](task-20-web-chat.md) |
+| 21 | Màn hình Brief, Kế hoạch & Log | ✅ Xong (agent song song) | `npm test` (web) | [task-21](task-21-web-brief-plan.md) |
