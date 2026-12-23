@@ -1,0 +1,88 @@
+import type { NluOutput, Place } from '@gofind/shared/contracts';
+import { resolveDateTime } from '@gofind/shared/normalize/date';
+import { fold } from '@gofind/shared/normalize/text';
+import { findAreasInText, normalizeArea, resolvePlace } from '../geo/area';
+import { excludedAreas } from './exclude';
+import { asksForNew } from './fastpath';
+import { ruleParse } from './ruleParse';
+
+export type ReconcileContext = {
+  /** listing ids on screen, in order */
+  lastResults: string[];
+  /** every listing id that can be named */
+  listingIds: string[];
+  places: Place[];
+  /** a booking card or a viewing question is open, so a bare day ("chủ nhật đi") is about the viewing */
+  booking: boolean;
+};
+
+const EPOCH = new Date(0);
+const NUM_WORD: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5 };
+const BOOK_WORDS = /\b(?:dat lich|dat hen|hen xem|lich xem|xem nha|xem can|coi nha|coi can|qua xem|qua coi|di xem|book|viewing|dat (?:can|cai|luon)|(?:doi|chuyen) (?:sang|qua|lai|ngay|lich))\b/;
+const ASKS_BOOKING = /\b(?:dat lich|dat hen|hen xem|book)\b/;
+/** "huỷ đặt lịch", "đừng đặt lịch", "đã đặt lịch căn nào": about a booking, not a request for one. */
+const NOT_A_REQUEST = /\b(?:huy|bo|dung|khoan|chua|khong|da)\s+(?:\w+\s+)?(?:dat lich|dat hen|hen xem|book)\b/;
+const firmDate = (raw: string) => { const d = resolveDateTime(raw, EPOCH); return !!d?.date && !d.vague; };
+
+/** "chọn 3 căn", "top 3": how many listings the message itself asks for. */
+function statedCount(f: string): number | null {
+  const m = /\btop\s*(\d{1,2})\b/.exec(f) ?? /(?<![\w.,])(\d{1,2}|mot|hai|ba|bon|nam)\s+(?:can|cai|lua chon|phuong an)\b/.exec(f);
+  return m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : NUM_WORD[m[1]]) : null;
+}
+
+/**
+ * Check the model's reading against the message itself. What the words state outright — which listing ("căn 1", an id),
+ * which day, how many, which districts are ruled out — is read by code and wins; what the message does not say (a
+ * shortlist size, a place) is dropped. The model stays in charge of everything the rules cannot read.
+ */
+export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): { nlu: NluOutput; named?: string } {
+  const f = fold(text);
+  const code = ruleParse(text);
+
+  // Which listing: an id wins, then a number read from the words, then the model's own reference.
+  // Only ids with both a letter and a digit are read: a bare number or word is too easily something else.
+  const ids = new Map(ctx.listingIds.filter((id) => /\p{L}/u.test(id) && /\d/.test(id)).map((id) => [id.toLowerCase(), id]));
+  const named = (text.match(/[\p{L}\p{N}_-]+/gu) ?? []).map((w) => ids.get(w.toLowerCase())).find((id) => id !== undefined);
+  const refs = named ? [] : code.refs.length ? code.refs : nlu.refs;
+  const target = named ? `id:${named}` : code.refs.length && !/\btot nhat\b/.test(f) ? `ref:${code.refs[0].index! + 1}` : null;
+  const count = statedCount(f);
+  let goals = nlu.goals
+    .map((g) => (target && /^(?:book|draft_message)(?::|$)/.test(g) ? `${g.split(':')[0]}:${target}` : g))
+    .filter((g) => !g.startsWith('rank:') || Number(g.slice(5)) === count);
+  if (ASKS_BOOKING.test(f) && !NOT_A_REQUEST.test(f) && nlu.intent !== 'smalltalk' && nlu.intent !== 'ask_listing_info' && !goals.some((g) => g.startsWith('book'))) {
+    goals = [...goals, `book:${target ?? 'best'}`];
+  }
+
+  // The viewing day: said outright in a message about viewing, it is explicit whatever the model made of it.
+  let patch = nlu.patch;
+  let vague = nlu.vague;
+  const own = patch.find((p) => p.key === 'viewing_date');
+  const read = code.patch.find((p) => p.key === 'viewing_date');
+  const aboutViewing = ctx.booking || !!own || nlu.intent === 'book' || nlu.intent === 'select' || goals.some((g) => g.startsWith('book'))
+    || vague.some((v) => v.key === 'viewing_date') || BOOK_WORDS.test(f);
+  const day = own && firmDate(own.raw) && f.includes(fold(own.raw)) ? own.raw : aboutViewing && read && firmDate(read.raw) ? read.raw : null;
+  if (day) {
+    patch = [...patch.filter((p) => p.key !== 'viewing_date'), { key: 'viewing_date', raw: day, mode: 'explicit' }];
+    vague = vague.filter((v) => v.key !== 'viewing_date');
+  }
+  const hour = code.patch.find((p) => p.key === 'viewing_time');
+  if (aboutViewing && hour && !patch.some((p) => p.key === 'viewing_time')) patch = [...patch, { key: 'viewing_time', raw: hour.raw, mode: 'explicit' }];
+
+  // A place must be one the message names after "tới/gần/cách…", or a known one.
+  const said = code.places_raw.map(fold);
+  const isPlace = (raw: string) => 'place_id' in resolvePlace(raw, ctx.places) || said.some((s) => s.includes(fold(raw)) || fold(raw).includes(s));
+  patch = patch.filter((p) => p.key !== 'landmark' || isPlace(p.raw));
+
+  const inText = findAreasInText(text);
+  const fromModel = (nlu.exclude_areas ?? []).map((a) => normalizeArea(a)).filter((a): a is string => !!a && inText.includes(a));
+  const exclude = [...new Set([...excludedAreas(text), ...fromModel])];
+
+  let { intent } = nlu;
+  if (asksForNew(text) && patch.every((p) => p.key.startsWith('viewing_'))) { intent = 'new_listings'; goals = []; patch = []; }
+
+  const { exclude_areas: _model, ...rest } = nlu;
+  return {
+    nlu: { ...rest, intent, goals, patch, refs, vague, places_raw: nlu.places_raw.filter(isPlace), ...(exclude.length && { exclude_areas: exclude }) },
+    ...(named && { named }),
+  };
+}
