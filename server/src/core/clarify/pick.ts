@@ -3,6 +3,7 @@ import { formatVnd } from '@gofind/shared/normalize/money';
 import { slotLabel, vnParts } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
 import { COPY, CRITERION_LABEL, fill } from '../reply/copy';
+import type { Change, Suggestion } from '../search/suggest';
 import { AMBIGUITY_PRIORITY, type Ambiguity } from './detect';
 
 /** Real data the quick-reply options are built from (spec §6.2). */
@@ -120,6 +121,18 @@ function staleQuestion(key: string, data: OptionSource): Pick<Question, 'text' |
   const date = p ? `${pad(p.d)}/${pad(p.m)}/${p.y}` : '';
   return { text: fill(COPY.stale_confirm, { label, date }),
     options: [{ label: COPY.opt_still_right, value: 'confirm' }, { label: COPY.opt_remove_criterion, value: 'remove' }] };
+}
+
+/** No results: offer changes that do have results, each with its listing count. The value carries the changes. */
+export function relaxQuestion(suggestions: Suggestion[], data: OptionSource): Question | null {
+  if (!suggestions.length) return null;
+  const say = ({ key, value }: Change) => (value === null ? fill(COPY.opt_relax_drop, { value: valueText(key, data.brief[key]?.value, data) })
+    : key === 'budget_max_vnd' ? fill(COPY.opt_relax_budget, { value: valueText(key, value, data) }) : valueText(key, value, data));
+  const options = suggestions.map((s) => {
+    const changes = s.changes.map(say).join(', ');
+    return { label: fill(COPY.opt_relax, { changes: changes.charAt(0).toUpperCase() + changes.slice(1), n: s.count }), value: `relax|${JSON.stringify(s.changes)}` };
+  });
+  return { id: 'relax:', kind: 'relax', text: COPY.relax_ask, options };
 }
 
 function build(a: Ambiguity, data: OptionSource): Pick<Question, 'text' | 'options'> {

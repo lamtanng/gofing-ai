@@ -41,6 +41,8 @@ export const COPY = {
   // --- turn replies (Task 17): statements only, the single question comes from the clarify module ---
   result_found: 'Mình tìm được {n} căn phù hợp với tiêu chí hiện tại.',
   result_none: 'Chưa có căn nào khớp tiêu chí hiện tại.',
+  result_none_area: '{areas} hiện chưa có tin đăng nào.',
+  relax_ask: 'Bạn có muốn đổi theo một trong các gợi ý này không?',
   result_relaxed_pet: 'Kết quả còn ít nên mình thêm các căn chưa rõ chính sách thú cưng.',
   result_relaxed_budget: 'Không có căn nào đúng ngân sách, đây là các căn vượt tối đa 5%.',
   result_partial: 'Mình tìm tạm được {n} căn theo các tiêu chí đang có.',
@@ -84,6 +86,9 @@ export const COPY = {
   opt_still_right: 'Vẫn đúng',
   opt_remove_criterion: 'Bỏ tiêu chí này',
   opt_search_now: 'Tìm ngay',
+  opt_relax: '{changes} ({n} căn)',
+  opt_relax_budget: 'tối đa {value}',
+  opt_relax_drop: 'bỏ điều kiện {value}',
   opt_listing: 'Căn {i} ({id})',
   opt_saturday: 'Thứ 7',
   opt_sunday: 'Chủ nhật',
