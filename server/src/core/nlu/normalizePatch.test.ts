@@ -49,3 +49,11 @@ test('an explicit viewing_time wins over a time inside the date phrase', () => {
   const o = normalizePatch(nlu([e('viewing_date', 'thứ 7 này 9h'), e('viewing_time', '3h chiều')]), THU, []);
   expect(val(o, 'viewing_time')).toBe('15:00');
 });
+
+test('household size → inferred bedrooms (one room per couple, one more for children)', () => {
+  const inf = (raw: string) => normalizePatch(nlu([{ key: 'bedrooms', raw, mode: 'inferred' }]), THU, [P01]).items.find((i) => i.key === 'bedrooms');
+  expect(inf('2 người lớn và 1 em bé')).toMatchObject({ value: 2, mode: 'inferred' });
+  expect(inf('2 người lớn')?.value).toBe(1);
+  expect(inf('vợ chồng và 2 con nhỏ')?.value).toBe(2);
+  expect(inf('4 người lớn')?.value).toBe(2);
+});

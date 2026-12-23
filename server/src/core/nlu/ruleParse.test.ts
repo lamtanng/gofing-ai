@@ -78,3 +78,10 @@ test('"căn N" without "thứ" is a reference; "căn 2 phòng ngủ" / "cần 3 
 });
 test('a viewing date/time alone does not start a new search', () =>
   expect(ruleParse('hẹn xem căn thứ 1 vào chủ nhật').goals).toEqual(['book:ref:1']));
+
+test('household phrase → bedrooms patch marked inferred; an explicit bedroom count wins', () => {
+  const p = ruleParse('nhà mình có 2 người lớn và 1 em bé').patch.find((x) => x.key === 'bedrooms');
+  expect(p).toMatchObject({ mode: 'inferred' }); expect(p!.raw).toContain('người lớn');
+  expect(ruleParse('2 người lớn, cần 3 phòng ngủ').patch.find((x) => x.key === 'bedrooms')).toMatchObject({ raw: '3 phòng ngủ', mode: 'explicit' });
+  expect(ruleParse('còn căn nào không').patch.find((x) => x.key === 'bedrooms')).toBeUndefined();
+});

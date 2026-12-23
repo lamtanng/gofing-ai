@@ -3,6 +3,7 @@ import { parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
 import { normalizeArea, resolvePlace } from '../geo/area';
+import { householdRooms } from './household';
 
 export type Vague = { key: string; raw: string };
 const SOURCE = 'user_message';
@@ -21,6 +22,8 @@ function pet(raw: string): PetWish | null {
 function bedrooms(raw: string): number | null {
   const f = fold(raw);
   if (/\bstudio\b/.test(f)) return 0;
+  const h = householdRooms(f);
+  if (h && !/phong|pn/.test(f)) return h.rooms;
   const m = /(\d{1,2})|\b(mot|hai|ba|bon|nam)\b/.exec(f);
   return m ? (m[1] ? Number(m[1]) : NUM_WORD[m[2]]) : null;
 }

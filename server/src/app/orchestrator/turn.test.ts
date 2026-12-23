@@ -230,3 +230,17 @@ test('vague intent options do what they say (compare / draft message)', async ()
   const r2 = await o.handleTurn({ quick_reply: { question_id: q2.id, value: 'draft_message' } });
   expect(cardsOf(r2.blocks).map((c: any) => c.action)).toEqual(['send_message']);
 });
+
+test('household answer to the bedrooms question is inferred and explained; "khoảng" budget is explained; one result sentence', async () => {
+  const r1 = await o.handleTurn({ text: 'khoảng 15 triệu' });
+  const a1 = (r1.blocks.find((b) => b.type === 'assumptions') as any).items.map((i: any) => i.text).join(' ');
+  expect(a1).toContain('khoảng 15 triệu'); expect(a1).toContain('16,5 triệu');
+  const t1 = (r1.blocks.find((b) => b.type === 'text') as any).text as string;
+  expect(t1.match(/Mình/g)?.length ?? 0).toBeLessThanOrEqual(1);
+  expect(questionOf(r1.blocks)).toBeTruthy();
+  const r2 = await o.handleTurn({ text: 'nhà mình có 2 người lớn và 1 em bé' });
+  const a2 = (r2.blocks.find((b) => b.type === 'assumptions') as any)?.items.map((i: any) => i.text).join(' ') ?? '';
+  expect(a2).toContain('2 phòng ngủ'); expect(a2).toContain('người lớn');
+  expect(questionOf(r1.blocks).id).toBe('missing_required:bedrooms');
+  expect(questionOf(r2.blocks)?.id).not.toBe('missing_required:bedrooms');
+});

@@ -3,6 +3,7 @@ import { parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime } from '@gofind/shared/normalize/date';
 import { findAreasInText } from '../geo/area';
 import { canonicalText, foldSameLength } from './spans';
+import { householdRooms } from './household';
 
 type Patch = NluOutput['patch'][number];
 type Span = { start: number; end: number };
@@ -29,7 +30,7 @@ export function ruleParse(text: string): NluOutput {
   const f = foldSameLength(orig);
   const cut = (s: Span) => orig.slice(s.start, s.end).trim().slice(0, 120);
   const patch: Patch[] = [];
-  const add = (key: BriefKey, raw: string) => { if (raw && !patch.some((p) => p.key === key)) patch.push({ key, raw, mode: 'explicit' }); };
+  const add = (key: BriefKey, raw: string, mode: Patch['mode'] = 'explicit') => { if (raw && !patch.some((p) => p.key === key)) patch.push({ key, raw, mode }); };
 
   // Landmark phrases first ("tới/đến/gần/cách X"), so their areas are not taken as search areas.
   const places_raw: string[] = [];
@@ -74,6 +75,7 @@ export function ruleParse(text: string): NluOutput {
   if (size) { const s = size.index! + (size[1]?.length ?? 0); add('size_min_m2', cut({ start: s, end: s + size[2].length })); }
   const br = BEDROOMS.exec(f);
   if (br) add('bedrooms', cut({ start: br.index, end: br.index + br[0].length }));
+  else { const h = householdRooms(f); if (h) add('bedrooms', cut(h), 'inferred'); } // a guess: stated as an assumption
   const pet = PET.exec(f);
   if (pet) {
     const g = pet[1] ?? pet[2];
