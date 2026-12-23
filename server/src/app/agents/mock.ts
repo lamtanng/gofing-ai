@@ -9,8 +9,8 @@ function dataOf(user: string): any {
 }
 
 /**
- * Mock provider used when no API key is set: deterministic, offline, still goes through llm.call (so it is
- * metered as an estimated call). nlu → rule parser, composer → template, anything else → {"ok":true}.
+ * Mock provider used when no API key is set: deterministic, offline, still goes through llm.call (metered with
+ * usage_source "mock" and 0 tokens). nlu → rule parser, composer → template, anything else → {"ok":true}.
  */
 export function mockResponder(req: Pick<LlmRequest, 'agent' | 'user'>): string {
   const d = dataOf(req.user);
