@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import type {
-  Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
+  Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, Listing, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
 } from '@gofind/shared/contracts';
 import { BRIEF_KEYS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
@@ -72,15 +72,13 @@ type Turn = {
   text: string;
   viewer: Viewer; now: Date; brief: Brief; session: ReturnType<ReturnType<typeof createSessionsRepo>['current']>;
   out: TurnOutcome; vague: Vague[]; unresolvedRefs: string[]; intentUnknown: boolean; shown?: string[];
-  focus?: string | null; question?: Question | null; /** places the user named that have no data */ noPlace: string[]; cardCreated: boolean; searched: boolean;
+  focus?: string | null; question?: Question | null; /** places the user named that have no data */ noPlace: string[]; /** ids of the known places this message names, in order */ places: string[]; cardCreated: boolean; searched: boolean;
   /** Goals put on hold while the user resolves a conflict; stored with the pending question. */
   resume?: string[];
   /** the listing the message names by its id */
   named?: string;
   /** saved values this message replaced: named in the reply and offered back */
   replaced: Replaced[];
-  /** this message names a place we have data for */
-  placeAsked: boolean;
   /** a list was on screen and only the place changed: the reply states the distances */
   sayDistance?: boolean;
 };
@@ -137,6 +135,17 @@ export function createOrchestrator(d: OrchestratorDeps) {
     for (const [a, b] of dd.maybe_dups) { maybe.set(a, [...(maybe.get(a) ?? []), b]); maybe.set(b, [...(maybe.get(b) ?? []), a]); }
     const ranked = rankCandidates(candidates.filter((c) => !hidden.has(c.listing.id)), placeOf(t.brief));
     return { ranked, relaxed, groups: new Map(dd.groups.map((g) => [g.representative_id, g])), maybe };
+  }
+
+  /** One listing outside a search result, with the same price, budget and pet labels a search would give it. */
+  function viewOf(t: Turn, l: Listing, extra: Parameters<ListingService['toView']>[2] = {}): ListingView {
+    const v = d.svc.toView(l, t.viewer, extra);
+    const max = valueOf(t.brief, 'budget_max_vnd'); const pet = valueOf(t.brief, 'pet');
+    const stale_price = isStalePrice(l.price_updated_at, t.now);
+    return { ...v, labels: {
+      ...v.labels, stale_price, pet_unknown: l.pet_policy === 'unknown' && !!pet && pet !== 'none',
+      budget_status: stale_price || typeof max !== 'number' ? 'unconfirmed' : l.price_vnd <= max ? 'within' : 'over',
+    } };
   }
 
   function views(t: Turn, s: SearchResult, rs: Ranked[]): ListingView[] {
@@ -222,7 +231,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     if (pressure === 'exhausted') return { output: templateComposer(input), source: 'template' as const, call_ids: [] as string[], degraded: true };
     const r = await runComposer(llm, input, { compact: pressure === 'compact', subtask_id });
     const failed = d.telemetry.calls().some((c) => r.call_ids.includes(c.call_id) && c.status === 'error');
-    if (failed) t.out.notices.push({ level: 'warn', text: COPY.llm_degraded });
+    if (failed && !t.out.notices.some((x) => x.text === COPY.llm_degraded)) t.out.notices.push({ level: 'warn', text: COPY.llm_degraded });
     return { ...r, degraded: false };
   }
 
@@ -251,6 +260,15 @@ export function createOrchestrator(d: OrchestratorDeps) {
     t.focus = id;
     const data = optionSource(t);
     if (!data.slots.length) { t.out.text = fill(COPY.booking_no_slots, { id }); return; }
+    const want = valueOf(t.brief, 'viewing_time'); const date = viewingDate(t.brief);
+    if (key === 'viewing_time' && want !== undefined && date) {
+      // The hour was given and is not free: say that, and offer what is — asking "what time?" again would ignore the user.
+      const later = availableSlots(d.svc.byId(id)!, null, t.now, commits.bookedKeys()).find((s) => !s.startsWith(date));
+      t.out.text = fill(COPY.time_taken, { id, time: Array.isArray(want) ? want.join('–') : String(want), date: dayLabel(date) });
+      t.question = { id: 'missing_required:viewing_time', kind: 'missing_required', key: 'viewing_time', text: COPY.pick_free_slot,
+        options: [...data.slots, ...(later ? [later] : [])].map((s) => ({ label: slotLabel(s), value: s })) };
+      return;
+    }
     t.out.text ??= fill(COPY.select_done, { id });
     t.question = pickQuestion([{ kind: 'missing_required', key }], data);
   }
@@ -276,7 +294,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       t.focus = id;
       return;
     }
-    const v = d.svc.toView(l, t.viewer);
+    const v = viewOf(t, l);
     const msg = message !== undefined ? message : templateComposer({ top: [toComposerCard(v)], best: id, owner_name: v.contact.name, ask: askItems(t, v) }).message;
     createCards(t, id, chosen, msg);
   }
@@ -326,24 +344,33 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   const nearestFirst = (vs: ListingView[]) => [...vs].sort((a, b) => (a.distance?.km ?? Infinity) - (b.distance?.km ?? Infinity));
 
-  /** Listings already on screen as views, each with its distance to the place in the brief when there is one. */
+  /** The places distances are measured to: those this message names, else the one in the brief. */
+  const placesOf = (t: Turn): Place[] => {
+    const named = t.places.map((id) => d.svc.places().find((p) => p.id === id)).filter((p): p is Place => !!p);
+    const saved = placeOf(t.brief);
+    return named.length ? named : saved ? [saved] : [];
+  };
+
+  /** Listings already on screen as views, each with its distance to the (first) place asked about when there is one. */
   function screenViews(t: Turn, ids: string[]): ListingView[] {
     const s = search(t);
     const byId = new Map(views(t, s, s.ranked.filter((r) => ids.includes(r.listing.id))).map((v) => [v.id, v]));
-    const place = placeOf(t.brief);
+    const [place] = placesOf(t);
     return ids.map((id) => {
       const l = d.svc.byId(id);
-      return byId.get(id) ?? (l && d.svc.toView(l, t.viewer, place ? { distance: { ...estimateRoute(l, place), place_id: place.id } } : {}));
+      const v = byId.get(id) ?? (l && viewOf(t, l));
+      return v && l && place ? { ...v, distance: { ...estimateRoute(l, place), place_id: place.id } } : v;
     }).filter((v): v is ListingView => !!v);
   }
 
-  /** The distances in words, nearest first. Computed from coordinates: the model never writes these numbers. */
+  /** The distances in words, one sentence per place, nearest first. Computed from coordinates: the model never writes these numbers. */
   function distanceText(t: Turn, vs: ListingView[]): string {
-    const place = placeOf(t.brief);
-    const near = nearestFirst(vs.filter((v) => v.distance));
-    if (!place || !near.length) return '';
-    const list = near.map((v) => fill(COPY.distance_item, { id: v.id, km: String(v.distance!.km).replace('.', ',') })).join(', ');
-    return fill(near.length > 1 ? COPY.distance_order : COPY.distance_one, { place: place.name, list });
+    if (!vs.length) return '';
+    return placesOf(t).map((place) => {
+      const near = vs.map((v) => ({ id: v.id, km: estimateRoute(v, place).km })).sort((a, b) => a.km - b.km);
+      const list = near.map((x) => fill(COPY.distance_item, { id: x.id, km: String(x.km).replace('.', ',') })).join(', ');
+      return fill(near.length > 1 ? COPY.distance_order : COPY.distance_one, { place: place.name, list });
+    }).join(' ');
   }
 
   /** "Căn nào gần X hơn?" about the list on screen: the same listings, nearest first, with the distances stated. */
@@ -352,7 +379,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const text = distanceText(t, vs);
     if (!text) return false;
     t.out.listings = vs;
-    t.shown = vs.map((v) => v.id);
+    if (vs.length > 1) t.shown = vs.map((v) => v.id); else t.focus = vs[0].id; // about one listing: the list on screen stays
     t.out.text = text;
     return true;
   }
@@ -362,7 +389,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const l = id ? d.svc.byId(id) : undefined;
     if (!l) { t.out.text = COPY.select_missing; return; }
     for (const c of d.gate.listPending()) d.gate.cancel(c.id);
-    const v = d.svc.toView(l, t.viewer);
+    const v = viewOf(t, l);
     const msg = templateComposer({ top: [toComposerCard(v)], best: l.id, owner_name: v.contact.name, ask: askItems(t, v), slot: false }).message;
     const card = d.tools['gate.createConfirmation'].run({ action: 'send_message', params: { listing_id: l.id, text_template: scrubPii(msg).text.slice(0, 1000), text: '' } }) as ConfirmationCard;
     t.out.cards.push(card); t.cardCreated = true; t.focus = l.id;
@@ -392,7 +419,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const l = id ? d.svc.byId(id) : undefined;
     if (!id || !l) { t.out.text = COPY.select_missing; return; }
     t.focus = id;
-    t.out.listings = [d.svc.toView(l, t.viewer)];
+    t.out.listings = [viewOf(t, l)];
     t.out.text = fill(COPY.select_done, { id });
     bookListing(t, id, null, t.session.last_results);
   }
@@ -401,8 +428,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
   function infoFlow(t: Turn, id: string, question: string) {
     const l = d.svc.byId(id);
     if (!l) { t.out.text = COPY.select_missing; return; }
-    const base = d.svc.toView(l, t.viewer);
-    const v = { ...base, labels: { ...base.labels, stale_price: isStalePrice(l.price_updated_at, t.now) } };
+    const v = viewOf(t, l);
     t.focus = id;
     t.out.listings = [v];
     t.out.text = listingAnswer(v, question);
@@ -473,8 +499,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
           case 'distance': return { output: st.top.map((v) => ({ id: v.id, ...(v.distance ?? { no_data: true }) })) };
           case 'slots': return { output: Object.fromEntries(st.top.map((v) => [v.id, slotsOf(v.id, date)])) };
           case 'decide': {
-            const pool = st.top.length ? st.top : t.session.last_results.map((id) => d.svc.byId(id)).filter(Boolean).map((l) => d.svc.toView(l!, t.viewer));
-            const view = (id: string) => { const l = d.svc.byId(id); return l ? d.svc.toView(l, t.viewer) : undefined; };
+            const pool = st.top.length ? st.top : t.session.last_results.map((id) => d.svc.byId(id)).filter(Boolean).map((l) => viewOf(t, l!));
+            const view = (id: string) => { const l = d.svc.byId(id); return l ? viewOf(t, l) : undefined; };
             const id = /^id:(.+)$/.exec(target)?.[1];
             const ref = /^ref:(\d+)$/.exec(target);
             // Searched in this plan: the target is read against the new list. Otherwise it is the listing the message is
@@ -623,17 +649,21 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const acts = g.has('compare') || g.has('draft_message') || g.has('book') || intent === 'select' || intent === 'ask_listing_info' || t.unresolvedRefs.length > 0 || onList;
     // Only the place is news while a list is on screen: the question is how far these listings are, not which ones match.
     const placeOnly = results.length > 0 && changed.every((k) => k === 'landmark');
-    t.sayDistance = placeOnly && t.placeAsked;
-    const aboutPlace = placeOnly && (t.noPlace.length > 0 || (!!placeOf(t.brief) && (t.placeAsked || g.has('distance'))))
-      && !['search', 'rank', 'book', 'draft_message'].some((x) => g.has(x)) && intent !== 'ask_listing_info';
-    const compared = pointedAt(t, nlu.refs.map((r) => r.index ?? -1));
+    t.sayDistance = placeOnly && t.places.length > 0;
+    // "căn này gần chợ không" without data for the place is still answered from the listing itself.
+    const aboutPlace = placeOnly && (intent === 'ask_listing_info' ? t.places.length > 0 : t.noPlace.length > 0 || t.places.length > 0 || (!!placeOf(t.brief) && g.has('distance')))
+      && !['search', 'rank', 'book', 'draft_message'].some((x) => g.has(x));
+    const one = refIdx !== undefined || t.named || intent === 'ask_listing_info' ? target : undefined;
+    const several = pointedAt(t, nlu.refs.map((r) => r.index ?? -1));
+    const compared = one && nlu.refs.length < 2 ? [one] : several;
 
     if (intent === 'new_listings') newListingsFlow(t); // before any search goal the model may have added
     else if (aboutPlace) {
-      // A place without data is the whole answer (stated below); otherwise the distances, and the comparison if asked for.
-      if (t.noPlace.length) { /* nothing to add */ }
+      // Every place with data gets its distances; one without is said to be missing (added below), and is the whole answer
+      // when it is the only one. The comparison has room for a single distance, so it is added for a single place only.
+      if (t.noPlace.length && !t.places.length) { /* nothing to add */ }
       else if (!distanceFlow(t, compared)) searchFlow(t);
-      else if (g.has('compare') && t.shown!.length >= 2) await compareFlow(t, [], t.shown);
+      else if (g.has('compare') && (t.shown?.length ?? 0) >= 2 && placesOf(t).length === 1 && !t.noPlace.length) await compareFlow(t, [], t.shown);
     }
     else if (plan) await planFlow(t, plan, nlu, nluTokens, target);
     else if (answersViewing) selectFlow(t, target ?? session.focus_listing_id!);
@@ -690,7 +720,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const session = sessions.current(viewer.user_id, now.toISOString());
     const text = scrubPii(req.text ?? '').text.trim();
     const t: Turn = {
-      text, noPlace: [], replaced: [], placeAsked: false, viewer, now, session, brief: refreshStale(briefs.load(viewer.user_id), now),
+      text, noPlace: [], places: [], replaced: [], viewer, now, session, brief: refreshStale(briefs.load(viewer.user_id), now),
       out: { assumptions: [], notices: [], cards: [] }, vague: [], unresolvedRefs: [], intentUnknown: false,
       cardCreated: false, searched: false,
     };
@@ -723,6 +753,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
           booking: !!pending?.key?.startsWith('viewing_') || d.gate.listPending().some((c) => c.action === 'book_viewing'),
         });
         nlu = rec.nlu; nluIds = r.call_ids;
+        if (r.failed) t.out.notices.push({ level: 'warn', text: COPY.llm_degraded });
         if (rec.named) t.named = rec.named;
       }
     }
@@ -765,7 +796,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const before = t.brief;
       const asked = undo ? [] : askedKeys(t, pending);
       const unsure = (key: BriefKey) => norm.guessed.includes(key) || (key.startsWith('budget_') && undecidedAmount(text));
-      const items = norm.items.map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true } : i))
+      // Asking how far the listings on screen are from a place is not a wish to search near it: it never replaces a saved one.
+      const wanted = new Set([nlu.intent, ...nlu.goals.map((x) => x.split(':')[0])]);
+      const onlyAsks = session.last_results.length > 0 && (wanted.has('compare') || wanted.has('distance')) && !['search', 'refine', 'rank', 'book', 'draft_message'].some((x) => wanted.has(x));
+      const items = norm.items.map((i) => (i.key === 'landmark' && onlyAsks ? { ...i, mode: 'inferred' as const } : i)).map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true } : i))
         .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
       const applied = applyPatch(t.brief, items, now);
       t.brief = applied.brief;
@@ -785,7 +819,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
         assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : said}`);
       }
       t.noPlace = norm.noDataPlaces;
-      t.placeAsked = norm.items.some((i) => i.key === 'landmark');
+      t.places = norm.places;
       for (const ref of nlu.refs) {
         const known = ref.index !== undefined ? !!session.last_results[ref.index] : !!focusOf(t) && DEICTIC.test(fold(ref.raw));
         if (!known) t.unresolvedRefs.push(ref.raw);
@@ -794,8 +828,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
       // A conflict with the saved brief: run nothing on stale values; ask once, hold the goals (spec §8.4 replan_if).
       if (applied.conflicts.length) { t.resume = nlu.goals; t.out.text = COPY.conflict_hold; }
       else { const n = nlu; await runOrRebook(t, before, n.goals, () => runGoals(t, n, nluIds, applied.changed)); }
-      // What was asked comes first: a place without data is the answer, not a footnote under the listings.
-      if (t.noPlace.length) t.out.text = [...t.noPlace.map((raw) => fill(COPY.no_place, { raw })), t.out.text].filter(Boolean).join(' ');
+      // What was asked comes first: a place without data is the answer, not a footnote under the listings — unless the
+      // distances to another place were asked too and are already stated.
+      const missing = t.noPlace.map((raw) => fill(COPY.no_place, { raw }));
+      if (missing.length) t.out.text = (t.places.length ? [t.out.text, ...missing] : [...missing, t.out.text]).filter(Boolean).join(' ');
     }
 
     tellReplaced(t);
