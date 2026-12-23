@@ -2,7 +2,7 @@ import { PLAN_TOOLS } from '../../core/planner/validate';
 import { openDb } from '../../infra/db/db';
 import { createActionGate } from '../../infra/gate/actionGate';
 import { createListingService } from '../../infra/listings/listingService';
-import { L } from '../../infra/listings/fixtures';
+import { L } from '../../../test/fixtures/listings';
 import { createTools } from './registry';
 
 const NOW = new Date('2026-12-19T09:00:00+07:00');

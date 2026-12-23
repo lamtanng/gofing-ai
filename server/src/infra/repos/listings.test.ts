@@ -1,6 +1,6 @@
 import { openDb } from '../db/db';
 import { createListingsRepo } from './listings';
-import { L, P01 } from '../listings/fixtures';
+import { L, P01 } from '../../../test/fixtures/listings';
 
 test('upsert stores indexed columns and raw JSON; hashes kept separately', () => {
   const db = openDb(':memory:');

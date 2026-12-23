@@ -1,6 +1,6 @@
 import { openDb } from '../db/db';
 import { createListingService } from './listingService';
-import { L, P01 } from './fixtures';
+import { L, P01 } from '../../../test/fixtures/listings';
 
 const PHONE10 = /(?<!\d)0\d{9}(?!\d)/;
 let svc: ReturnType<typeof createListingService>;

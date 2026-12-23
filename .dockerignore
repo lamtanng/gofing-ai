@@ -10,3 +10,4 @@ _setup
 _specs
 *.docx
 *.log
+server/test

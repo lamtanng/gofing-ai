@@ -1,7 +1,7 @@
 import { openDb } from '../db/db';
 import { createListingService } from './listingService';
 import { importDataset } from './importer';
-import { L, P01 } from './fixtures';
+import { L, P01 } from '../../../test/fixtures/listings';
 
 let svc: ReturnType<typeof createListingService>;
 beforeEach(() => { svc = createListingService(openDb(':memory:'), 's'); });
