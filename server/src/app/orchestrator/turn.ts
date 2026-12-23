@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks';
 import type {
   Brief, BriefKey, BriefPatchItem, ChatRequest, ChatResponse, ConfirmationCard, ListingView, NluOutput, Place, Plan, Subtask, Viewer,
 } from '@gofind/shared/contracts';
+import { BRIEF_KEYS } from '@gofind/shared/contracts';
 import { formatVnd, parseMoney } from '@gofind/shared/normalize/money';
 import { resolveDateTime, slotLabel } from '@gofind/shared/normalize/date';
 import { applyPatch, confirmCriterion, refreshStale, removeCriterion, resolveConflict } from '../../core/brief/stateMachine';
@@ -48,6 +49,8 @@ type Turn = {
   viewer: Viewer; now: Date; brief: Brief; session: ReturnType<ReturnType<typeof createSessionsRepo>['current']>;
   out: TurnOutcome; vague: Vague[]; unresolvedRefs: string[]; intentUnknown: boolean; shown?: string[];
   focus?: string | null; question?: Question | null; cardCreated: boolean; searched: boolean;
+  /** Goals put on hold while the user resolves a conflict; stored with the pending question. */
+  resume?: string[];
 };
 
 /**
@@ -156,8 +159,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     return v.labels.pet_unknown && pet && pet !== 'none' ? [COPY.ask_availability, COPY.ask_pet] : [COPY.ask_availability];
   }
 
-  async function compose(t: Turn, top: ListingView[], best: ListingView, pressure: Pressure, subtask_id: string) {
-    const input = { top: top.map(toComposerCard), best: best.id, owner_name: best.contact.name, ask: askItems(t, best) };
+  async function compose(t: Turn, top: ListingView[], best: ListingView, pressure: Pressure, subtask_id: string, slot: boolean) {
+    const input = { top: top.map(toComposerCard), best: best.id, owner_name: best.contact.name, ask: askItems(t, best), ...(!slot && { slot: false }) };
     if (pressure === 'exhausted') return { output: templateComposer(input), source: 'template' as const, call_ids: [] as string[], degraded: true };
     const r = await runComposer(llm, input, { compact: pressure === 'compact', subtask_id });
     const failed = d.telemetry.calls().some((c) => r.call_ids.includes(c.call_id) && c.status === 'error');
@@ -277,7 +280,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
           case 'compose': {
             const best = st.best ?? st.top[0];
             if (!best) return { output: null, status: 'skipped' };
-            const r = await compose(t, st.top.length ? st.top : [best], best, ctx.pressure, sub.id);
+            const r = await compose(t, st.top.length ? st.top : [best], best, ctx.pressure, sub.id, !!st.slot);
             st.message = r.output.message;
             t.out.comparison = { text: r.output.compare, table: (st.top.length ? st.top : [best]).map((v) => ({ id: v.id, price_vnd: v.price_vnd, ...(v.distance && { km: v.distance.km }) })) };
             return { output: { source: r.source }, tokens: tokensOf(r.call_ids), status: r.degraded ? 'degraded' : 'done' };
@@ -315,7 +318,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
       return 'book';
     }
     const key = q.key as BriefKey | undefined;
-    if (q.kind === 'conflict' && key) { t.brief = resolveConflict(t.brief, key, value === 'new' ? 'new' : 'old', t.now); return 'search'; }
+    if (q.kind === 'conflict') {
+      const keys = key ? [key] : BRIEF_KEYS.filter((k) => t.brief[k]?.pending_conflict);
+      for (const k of keys) t.brief = resolveConflict(t.brief, k, value === 'new' ? 'new' : 'old', t.now);
+      return 'search';
+    }
     if (q.kind === 'stale_criterion' && key) {
       t.brief = value === 'remove' ? removeCriterion(t.brief, key) : confirmCriterion(t.brief, key, t.now);
       return 'search';
@@ -350,6 +357,27 @@ export function createOrchestrator(d: OrchestratorDeps) {
       return 'book';
     }
     return 'search';
+  }
+
+  /** Route a turn's goals: a plan for ≥ 2 goals with the required criteria, otherwise a single flow. */
+  async function runGoals(t: Turn, nlu: NluOutput, nluIds: string[], changed: boolean) {
+    const { task_id } = d.telemetry.ctx();
+    const session = t.session;
+    const missingForSearch = detectAmbiguities({ brief: t.brief, required: REQUIRED_FOR_SEARCH, unresolvedRefs: [], lastResultsCount: 0, vague: [], intentUnknown: false })
+      .some((a) => a.kind === 'missing_required');
+    const nluTokens = d.telemetry.calls().filter((c) => nluIds.includes(c.call_id)).reduce((a, c) => a + c.input_tokens + c.output_tokens, 0);
+    const plan = missingForSearch ? null : buildPlan({ task_id, goals: nlu.goals, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
+    const refIdx = nlu.refs.find((r) => r.index !== undefined && session.last_results[r.index])?.index;
+    const g = new Set(nlu.goals.map((x) => x.split(':')[0]));
+
+    if (plan) await planFlow(t, plan, nlu, nluTokens);
+    else if (g.has('search') || changed || nlu.intent === 'search' || nlu.intent === 'refine') {
+      const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
+      searchFlow(t, n);
+      if (missingForSearch) t.out.text = `${t.out.text} ${COPY.result_missing}`;
+    } else if (refIdx !== undefined && (g.has('book') || nlu.intent === 'select' || nlu.intent === 'book')) selectFlow(t, refIdx);
+    else if (nlu.intent === 'new_listings') newListingsFlow(t);
+    else if (!t.unresolvedRefs.length) t.intentUnknown = true;
   }
 
   // ---------- the turn ----------
@@ -387,34 +415,28 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
     if (quick) {
       const next = answerQuestion(t, pending!, quick.value);
-      if (next === 'search') searchFlow(t);
+      const resume = (pending as Question & { resume_goals?: string[] }).resume_goals;
+      if (next === 'search' && resume) {
+        // Conflict answered: resume the held goals once every conflict is settled (next conflict is asked otherwise).
+        if (BRIEF_KEYS.some((k) => t.brief[k]?.pending_conflict)) { t.resume = resume; t.out.text = COPY.conflict_hold; }
+        else await runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], true);
+      } else if (next === 'search') searchFlow(t);
     } else if (nlu) {
       const norm = normalizePatch(nlu, now, d.svc.places());
       const applied = applyPatch(t.brief, norm.items, now);
       t.brief = applied.brief;
       t.vague = norm.vague;
       for (const key of applied.changed) {
+        if (applied.conflicts.includes(key)) continue; // not applied yet: never state it as an assumption
         const it = norm.items.find((i) => i.key === key);
         if (it) assume(t, key, `${CRITERION_LABEL[key]}: ${displayValue(key, it.value, it.raw, now)}`);
       }
       for (const raw of norm.noDataPlaces) t.out.notices.push({ level: 'warn', text: fill(COPY.no_place, { raw }) });
       for (const ref of nlu.refs) if (ref.index === undefined || !session.last_results[ref.index]) t.unresolvedRefs.push(ref.raw);
 
-      const missingForSearch = detectAmbiguities({ brief: t.brief, required: REQUIRED_FOR_SEARCH, unresolvedRefs: [], lastResultsCount: 0, vague: [], intentUnknown: false })
-        .some((a) => a.kind === 'missing_required');
-      const nluTokens = d.telemetry.calls().filter((c) => nluIds.includes(c.call_id)).reduce((a, c) => a + c.input_tokens + c.output_tokens, 0);
-      const plan = missingForSearch ? null : buildPlan({ task_id, goals: nlu.goals, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
-      const refIdx = nlu.refs.find((r) => r.index !== undefined && session.last_results[r.index])?.index;
-      const g = new Set(nlu.goals.map((x) => x.split(':')[0]));
-
-      if (plan) await planFlow(t, plan, nlu, nluTokens);
-      else if (g.has('search') || applied.changed.length || nlu.intent === 'search' || nlu.intent === 'refine') {
-        const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
-        searchFlow(t, n);
-        if (missingForSearch) t.out.text = `${t.out.text} ${COPY.result_missing}`;
-      } else if (refIdx !== undefined && (g.has('book') || nlu.intent === 'select' || nlu.intent === 'book')) selectFlow(t, refIdx);
-      else if (nlu.intent === 'new_listings') newListingsFlow(t);
-      else if (!t.unresolvedRefs.length) t.intentUnknown = true;
+      // A conflict with the saved brief: run nothing on stale values; ask once, hold the goals (spec §8.4 replan_if).
+      if (applied.conflicts.length) { t.resume = nlu.goals; t.out.text = COPY.conflict_hold; }
+      else await runGoals(t, nlu, nluIds, applied.changed.length > 0);
     }
 
     // ≤ 1 question: a flow's own question wins; otherwise the clarify module picks one.
@@ -432,7 +454,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     sessions.update(session.id, {
       ...(t.shown && { last_results: t.shown }),
       ...(t.focus !== undefined && { focus_listing_id: t.focus }),
-      pending_question: t.out.question ?? null,
+      pending_question: t.out.question ? { ...t.out.question, ...(t.resume && { resume_goals: t.resume }) } : null,
     });
     const blocks = renderBlocks(t.out);
     sessions.addMessage(session.id, 'assistant', t.out.text ?? '', blocks, now.toISOString());

@@ -170,3 +170,25 @@ test('new session cancels pending confirmation cards (spec §17.7) but keeps boo
   expect(gate.execute(book.id, book.token)).toEqual({ ok: false, reason: 'cancelled' });
   expect(briefRepo.load('R1').areas).toBeDefined();
 });
+const CHANGED = 'Tìm căn ở Gò Vấp dưới 10 triệu 2 phòng ngủ và soạn tin nhắn cho chủ nhà căn tốt nhất';
+test('facts that contradict the saved brief: nothing runs on stale values, one question, then the plan resumes', async () => {
+  await o.handleTurn({ text: SAMPLE });
+  const r = await o.handleTurn({ text: CHANGED });
+  expect(listingsOf(r.blocks)).toEqual([]); expect(cardsOf(r.blocks)).toEqual([]);
+  const q = questionOf(r.blocks); expect(q.id).toBe('conflict:*');
+  const assumed = (r.blocks.find((b) => b.type === 'assumptions') as any)?.items.map((i: any) => i.text).join(' ') ?? '';
+  expect(assumed).not.toContain('Gò Vấp');
+  const r2 = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'new' } });
+  expect(briefRepo.load('R1').areas).toMatchObject({ value: ['Gò Vấp'], status: 'confirmed' });
+  const ls = listingsOf(r2.blocks); expect(ls.length).toBeGreaterThan(0); expect(ls.every((l: any) => l.area === 'Gò Vấp')).toBe(true);
+  expect(r2.plan_id).toBeTruthy();
+  const msg = cardsOf(r2.blocks).find((c: any) => c.action === 'send_message');
+  expect(msg).toBeDefined(); expect(msg.params.text).not.toContain('{{slot}}');
+});
+test('keeping the old values resumes with the confirmed brief', async () => {
+  await o.handleTurn({ text: SAMPLE });
+  const q = questionOf((await o.handleTurn({ text: CHANGED })).blocks);
+  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'old' } });
+  expect(listingsOf(r.blocks).every((l: any) => ['Bình Thạnh', 'Phú Nhuận'].includes(l.area))).toBe(true);
+  expect(briefRepo.load('R1').areas!.pending_conflict).toBeUndefined();
+});
