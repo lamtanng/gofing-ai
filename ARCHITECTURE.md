@@ -279,7 +279,7 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 |---|---|---|
 | `conflict` | Có `pending_conflict` | Đã chốt 12 triệu, rồi nói "10 hay 13 triệu" |
 | `missing_required` | Tiêu chí bắt buộc của bước tiếp theo đang thiếu | Đặt lịch mà chưa có giờ |
-| `unclear_reference` | Tham chiếu không giải được từ `last_results` | "Căn thứ 5" khi chỉ có 3 kết quả |
+| `unclear_reference` | Số căn ngoài danh sách; hoặc nhắc một căn mà không nói số, trong khi chưa xem căn nào | "Căn thứ 5" khi chỉ có 3 kết quả; "ok căn đó" ngay sau khi hiện danh sách |
 | `vague_intent` | `intent = unknown` hoặc ý định trái nhau | "Ok căn đó" (xem hay đặt?) |
 | `vague_value` | Tiền/ngày `approx`/`vague`, hoặc nlu gắn cờ | "cuối tuần" (T7 hay CN?), "khoảng 10 củ" |
 | `stale_criterion` | Tiêu chí đã chốt quá 14 ngày | Nhắc xác nhận lại |
@@ -296,7 +296,7 @@ Cả hai thuộc tầng `financial_legal`. Muốn mở khoá cần: (1) giá v�
 | `edit_brief` | Áp dụng thay đổi; không có gì đổi thì liệt kê tiêu chí đang dùng |
 | `smalltalk`, `unknown` | Câu cố định: giới thiệu, hoặc nói chưa hiểu và nêu việc làm được |
 
-Ưu tiên (`AMBIGUITY_PRIORITY`): `conflict` > `missing_required` > `unclear_reference` > `vague_intent` > `vague_value` > `stale_criterion`. Cùng loại thì hỏi tiêu chí loại bớt nhiều kết quả nhất (hàm `prune`, đếm bằng code). **Chỉ trả về một câu**; các chỗ còn lại xử lý bằng giả định có nêu rõ (khối `assumptions`, mỗi mục có `key` để UI gắn nút Sửa). Test kiểm tra mọi template trong `COPY` có tối đa 1 dấu `?`, và cụm `raw` của user được bỏ dấu `?` trước khi chèn vào câu hỏi.
+Ưu tiên (`AMBIGUITY_PRIORITY`): `conflict` > `missing_required` > `unclear_reference` > `vague_intent` > `vague_value` > `stale_criterion`. Lý do thứ tự: mâu thuẫn làm sai mọi bước sau nên hỏi trước; thiếu tiêu chí thì kết quả quá rộng; các loại còn lại vẫn làm tạm được. Cùng loại thì hỏi tiêu chí loại bớt nhiều căn nhất: `prune` (`optionSource` trong `turn.ts`) đếm trên các căn còn khớp tiêu chí hiện có, trung bình một câu trả lời loại được bao nhiêu căn. Ví dụ ở Quận 3 các căn cùng giá nhưng khác số phòng thì hỏi số phòng trước. **Chỉ trả về một câu**; các chỗ còn lại xử lý bằng giả định có nêu rõ (khối `assumptions`, mỗi mục có `key` để UI gắn nút Sửa). Test kiểm tra mọi template trong `COPY` có tối đa 1 dấu `?`, và cụm `raw` của user được bỏ dấu `?` trước khi chèn vào câu hỏi.
 
 **Trả lời câu hỏi bằng chữ.** Bấm nút hoặc gõ đúng nhãn nút: code xử lý, 0 token. Còn lại đi qua nlu:
 
@@ -308,7 +308,7 @@ Lịch sử chat đầy đủ không gửi cho model: trí nhớ dài hạn nằ
 
 **Không có kết quả** (`core/search/suggest.ts`): tìm các thay đổi ít nhất mà có kết quả (đổi khu vực, nâng ngân sách, đổi số phòng, bỏ điều kiện thú cưng hoặc diện tích). Số căn trên mỗi nút đếm bằng chính hàm tìm kiếm, nên bấm vào không bao giờ ra danh sách rỗng. Tối đa 5 gợi ý.
 
-**Nút bấm nhanh lấy từ dữ liệu thật:** slot còn trống của căn đang xét; các `area` có tin `active`; mức giá phân vị 25/50/75 trong khu vực; hai giá trị đang mâu thuẫn; các ngày cụ thể đã chuẩn hoá (cho "cuối tuần"). Không có slot thì không bịa nút.
+**Nút bấm nhanh lấy từ dữ liệu thật:** slot còn trống của căn đang xét; các `area` có tin `active`; mức giá phân vị 25/50/75 của các căn khớp những tiêu chí đã biết (Gò Vấp thì ra giá Gò Vấp); các giá trị đang cân nhắc ("10 hay 13 triệu" có nút 10, 13 và giữ mức cũ); "cuối tuần" chỉ có thứ 7, chủ nhật còn slot, không còn thì nói rõ rồi đưa ngày khác. Không có slot thì không bịa nút.
 
 ### 6.3 Ma trận rủi ro × độ chắc
 
@@ -320,20 +320,28 @@ Lịch sử chat đầy đủ không gửi cho model: trí nhớ dài hạn nằ
 
 ### 6.4 Tiền và ngày tiếng Việt do code tính
 
-Model **không bao giờ** tự quy đổi ngày: nlu chỉ trích cụm gốc (`raw: "thứ 7 này"`). Với **khu vực, ngân sách và thú cưng**, model gửi kèm `value` là cách nó hiểu cụm đó, và code (`normalizePatch`) kiểm tra lại. `value` của khu vực chỉ được dùng khi cụm gốc không có tên quận nào code nhận ra (tên khu như "Thảo Điền"); cụm đã có tên quận thì chỉ lấy đúng các quận đó. Trước bước này, `reconcile` (`core/nlu/reconcile.ts`) đối chiếu JSON của model với câu gốc: mã tin hoặc số thứ tự căn, ngày xem, yêu cầu đặt lịch, quận bị loại ("trừ Quận 7") mà câu nói rõ thì code tự đọc và thắng; `rank:N` hay địa điểm mà câu không nêu thì bỏ:
+Model **không bao giờ** tự tính tiền hay ngày. Có 3 lớp:
+
+1. Code đọc cụm gốc của user (`raw: "thứ 7 này"`, `"12tr5"`).
+2. Code không đọc được ("ba bữa nữa", "mười hai triệu rưỡi") thì dùng cụm model **viết lại bằng chữ số** (`plain: "3 ngày nữa"`, `"12,5 triệu"`) và tự tính từ đó. Kết quả hiện kèm nguồn: `CN 20/12 (suy từ "ba bữa nữa")`, có nút Sửa.
+3. Vẫn không được ("qua Tết"), hoặc ngày không có thật (31/2), thì báo và hỏi, kèm nút lấy từ dữ liệu.
+
+Vì sao không cho model viết thẳng ra ngày: đo 14 cụm × 3 lần trên gemini-3.5-flash-lite, viết thẳng đúng 12/14, 13/14, 12/14 ("thứ 2 tuần sau" có lần lệch cả tuần); viết lại rồi code tính đúng 14/14 cả 3 lần. Một ngày sai vẫn trông hợp lệ nên code không bắt được; một cụm viết lại sai thì không đọc ra và app hỏi lại.
+
+Với **khu vực và thú cưng**, model gửi kèm `value` là cách nó hiểu cụm đó, và code (`normalizePatch`) kiểm tra lại. `value` của khu vực chỉ được dùng khi cụm gốc không có tên quận nào code nhận ra (tên khu như "Thảo Điền"); cụm đã có tên quận thì chỉ lấy đúng các quận đó. Trước bước này, `reconcile` (`core/nlu/reconcile.ts`) đối chiếu JSON của model với câu gốc: mã tin hoặc số thứ tự căn, ngày xem, yêu cầu đặt lịch, quận bị loại ("trừ Quận 7") mà câu nói rõ thì code tự đọc và thắng; `rank:N` hay địa điểm mà câu không nêu thì bỏ:
 
 | Code đọc `raw` | `value` của model | Kết quả |
 |---|---|---|
 | Đổi được tiền | bất kỳ | Số của code |
-| Không đổi được tiền ("chục triệu") | trong khoảng 500 nghìn – 500 triệu | Số của model, là giả định `inferred` |
-| Không đổi được tiền | thiếu hoặc vô lý | Chưa rõ (`vague`) |
+| Không đổi được tiền ("chục triệu") | `plain` đọc được, trong khoảng 500 nghìn – 500 triệu | Code tính từ `plain`, là giả định `inferred` |
+| Không đổi được tiền | không có `plain`, hoặc vô lý | Chưa rõ (`vague`) |
 | Thấy quận trong `raw` | không có thêm quận nào | Mọi quận trong `raw` |
 | Thấy hoặc không thấy quận | có thêm quận thuộc bảng ("Thảo Điền" → Thủ Đức) | Gộp cả hai, là giả định `inferred` |
 
-Giá trị suy từ model luôn hiện kèm nguồn ("10 triệu (suy từ "chục triệu")") và nút Sửa. Nếu nó khác tiêu chí đã chốt thì app hỏi giữ cũ hay lấy mới.
+Giá trị suy từ model luôn hiện kèm nguồn ("10 triệu (suy từ "chục triệu")") và nút Sửa. Cụm viết lại (`plain`) là lời của user nên thay giá trị đã chốt, kèm nút dùng lại; khu vực và thú cưng do model đoán (`value`) mà khác giá trị đã chốt thì hỏi giữ cũ hay lấy mới.
 
-- `parseMoney`: `củ|tr|triệu|m` = 10⁶, `tỏi|tỷ` = 10⁹, `k|nghìn|ngàn` = 10³; `12tr5`, `1 tỏi 2`, khoảng `10-12tr`, "từ 8 tới 10 triệu"; "tối đa/dưới/không quá" → max, "trên/ít nhất" → min, "khoảng/tầm/cỡ" → `approx`.
-- `resolveDateTime(text, now)` theo giờ `+07:00`: hôm nay / mai / mốt, thứ X (này, tuần sau), CN, `dd/mm`; giờ `9h`, `9g`, `15h30`, buổi sáng/trưa/chiều/tối. "Thứ 7 này": hôm nay là T7 thì trả hôm nay kèm `alt_date` là T7 tuần sau (dùng khi hôm nay hết slot); hôm nay CN thì T7 kế tiếp. "Cuối tuần" → `vague` (T7 hoặc CN). Trả `explain` (ví dụ `Thứ 7, 19/12/2026`) để nêu thành giả định cho user.
+- `parseMoney`: `củ|chai|tr|triệu|m` = 10⁶, `tỏi|tỷ` = 10⁹, `k|nghìn|ngàn` = 10³; `12tr5`, `1 tỏi 2`, khoảng `10-12tr`, "từ 8 tới 10 triệu"; "tối đa/dưới/không quá" → max, "trên/ít nhất" → min, "khoảng/tầm/cỡ" → `approx`.
+- `resolveDateTime(text, now)` theo giờ `+07:00`: hôm nay / mai / mốt, thứ X (này, tuần sau), CN, `dd/mm`, `dd-mm-yyyy`, "ngày 22", "3 ngày nữa" (ngày không có thật như 31/2 thì không nhận); giờ `9h`, `9g`, `15h30`, `18:00`, "9 rưỡi", "2h kém 15", buổi sáng/trưa/chiều/tối. "Thứ 7 này": hôm nay là T7 thì trả hôm nay kèm `alt_date` là T7 tuần sau (dùng khi hôm nay hết slot); hôm nay CN thì T7 kế tiếp. "Cuối tuần" → `vague` (T7 hoặc CN). Trả `explain` (ví dụ `Thứ 7, 19/12/2026`) để nêu thành giả định cho user.
 
 ---
 
