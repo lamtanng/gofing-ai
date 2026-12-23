@@ -33,6 +33,27 @@ export const COPY = {
   composer_thanks: 'Cảm ơn anh/chị!',
   composer_distance: 'cách mốc {km} km',
 
+  // --- turn replies (Task 17): statements only, the single question comes from the clarify module ---
+  result_found: 'Mình tìm được {n} căn phù hợp với tiêu chí hiện tại.',
+  result_none: 'Chưa có căn nào khớp tiêu chí hiện tại.',
+  result_relaxed_pet: 'Kết quả còn ít nên mình thêm các căn chưa rõ chính sách thú cưng.',
+  result_relaxed_budget: 'Không có căn nào đúng ngân sách, đây là các căn vượt tối đa 5%.',
+  result_missing: 'Mình tìm tạm theo các tiêu chí đang có.',
+  select_done: 'Bạn chọn căn {id}.',
+  select_missing: 'Không tìm thấy căn đó trong danh sách vừa hiện.',
+  new_found: 'Có {n} căn mới kể từ lần tìm trước.',
+  new_none: 'Chưa có căn mới kể từ lần tìm trước.',
+  booking_ready: 'Mình đã chuẩn bị thẻ đặt lịch xem {id} lúc {slot} và tin nhắn cho chủ nhà. Bạn kiểm tra rồi bấm Xác nhận.',
+  booking_ready_only: 'Mình đã chuẩn bị thẻ đặt lịch xem {id} lúc {slot}. Bạn kiểm tra rồi bấm Xác nhận.',
+  booking_no_slots: 'Căn {id} hiện không còn slot xem nhà nào.',
+  slot_assumption: 'Giờ xem: {slot} (khung còn trống phù hợp nhất, đổi được trên thẻ)',
+  best_no_slot: 'Căn {id} không còn slot ngày {date}. Bạn muốn chọn phương án nào?',
+  opt_book_at: '{id} lúc {slot}',
+  ask_current_price: 'giá hiện tại',
+  ask_availability: 'còn trống không',
+  ask_fees: 'phí liên quan',
+  ask_pet: 'có cho nuôi thú cưng không',
+
   // --- quick-reply option labels ---
   opt_still_right: 'Vẫn đúng',
   opt_remove_criterion: 'Bỏ tiêu chí này',
