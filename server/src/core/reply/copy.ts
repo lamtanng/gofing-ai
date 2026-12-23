@@ -1,0 +1,75 @@
+import type { BriefKey } from '@gofind/shared/contracts';
+
+/**
+ * Every fixed user-facing Vietnamese string lives here (AGENTS.md). Placeholders are `{name}`, filled with `fill()`.
+ * Rule: a template asks at most ONE question (one "?"), so a turn can never stack questions.
+ */
+export const COPY = {
+  // --- clarify questions (Task 11, spec §6) ---
+  conflict_budget: 'Trước đó bạn chốt ngân sách tối đa {old}, giờ là {new}. Dùng mức nào?',
+  conflict_generic: 'Trước đó bạn chốt {label} là {old}, giờ là {new}. Dùng giá trị nào?',
+  missing_areas: 'Bạn muốn thuê ở khu vực nào?',
+  missing_budget: 'Ngân sách tối đa của bạn khoảng bao nhiêu?',
+  missing_bedrooms: 'Bạn cần mấy phòng ngủ?',
+  missing_time: 'Bạn muốn xem nhà lúc mấy giờ? Các khung còn trống:',
+  missing_time_none: 'Bạn muốn xem nhà vào ngày giờ nào?',
+  missing_date: 'Bạn muốn xem nhà vào ngày nào?',
+  missing_generic: 'Bạn cho mình biết thêm về tiêu chí "{label}" được không?',
+  unclear_ref: 'Danh sách hiện có {n} căn — bạn muốn chọn căn nào?',
+  unclear_ref_empty: 'Mình chưa đưa ra danh sách căn nào — bạn muốn mình tìm theo tiêu chí hiện có không?',
+  vague_intent: 'Bạn muốn mình làm gì tiếp theo?',
+  vague_weekend: 'Bạn muốn xem vào thứ 7 hay chủ nhật?',
+  vague_date: 'Bạn muốn xem vào ngày nào?',
+  vague_budget: 'Bạn nói "{raw}" — ngân sách tối đa cụ thể là bao nhiêu?',
+  vague_generic: 'Bạn nói "{raw}" — cụ thể là thế nào?',
+  stale_confirm: 'Tiêu chí "{label}" bạn chốt từ {date} — vẫn đúng chứ?',
+
+  // --- quick-reply option labels ---
+  opt_still_right: 'Vẫn đúng',
+  opt_remove_criterion: 'Bỏ tiêu chí này',
+  opt_search_now: 'Tìm ngay',
+  opt_listing: 'Căn {i} ({id})',
+  opt_saturday: 'Thứ 7',
+  opt_sunday: 'Chủ nhật',
+  opt_intent_search: 'Tìm thêm căn',
+  opt_intent_compare: 'So sánh các căn',
+  opt_intent_book: 'Đặt lịch xem nhà',
+  opt_intent_message: 'Soạn tin cho chủ nhà',
+
+  // --- value display ---
+  value_bedrooms: '{n} phòng ngủ',
+  value_size: '{n} m²',
+  pet_cat: 'nuôi mèo',
+  pet_dog: 'nuôi chó',
+  pet_both: 'nuôi chó và mèo',
+  pet_none: 'không nuôi thú cưng',
+
+  // --- listing labels and notices ---
+  label_stale_price: 'Giá có thể đã thay đổi',
+  label_maybe_dup: 'Có thể trùng với {id}',
+  label_merged: 'Đã gộp {n} tin trùng',
+  label_pet_unknown: 'Chưa rõ chính sách thú cưng — nên hỏi chủ nhà',
+  distance: '≈ {km} km (ước tính)',
+  no_place: 'Chưa có dữ liệu địa điểm "{raw}" nên chưa tính được quãng đường.',
+  assumption_prefix: 'Giả định:',
+  llm_degraded: 'Không gọi được model, đang dùng chế độ rút gọn.',
+} as const;
+export type CopyKey = keyof typeof COPY;
+
+/** Display name of each Brief criterion (Brief screen, stale/conflict questions). */
+export const CRITERION_LABEL: Record<BriefKey, string> = {
+  areas: 'Khu vực',
+  budget_max_vnd: 'Ngân sách tối đa',
+  budget_min_vnd: 'Ngân sách tối thiểu',
+  bedrooms: 'Số phòng ngủ',
+  pet: 'Thú cưng',
+  landmark: 'Mốc địa điểm',
+  size_min_m2: 'Diện tích tối thiểu',
+  viewing_date: 'Ngày xem nhà',
+  viewing_time: 'Giờ xem nhà',
+};
+
+/** Replace `{name}` placeholders; unknown placeholders are left untouched. */
+export function fill(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+}
