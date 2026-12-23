@@ -42,3 +42,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | — | Điều kiện của từng hành động (`NEEDS`) | ✅ Xong | server+shared 936/936, web 70/70 | [preconditions](preconditions.md) |
 | — | Kiểm tra trước khi nộp, viết lại README và DECISIONS | ✅ Xong | 1002/1002; container 32/32, gate-check đạt | [submission-check](submission-check.md) |
 | — | Ba lỗi lộ ra khi chạy với Gemini thật (A08, so sánh 2 căn, địa điểm nói rời) | ✅ Xong, chưa chạy lại với model thật (hết quota) | 76 file, 1.008 pass; phát lại JSON thật của Gemini ra đúng | [real-model-replay-fixes](real-model-replay-fixes.md) |
+| — | Hai nhãn mới `ask_slots`, `ask_distance`; câu hỏi khung giờ không tự đặt lịch | ✅ Xong, chưa chạy với model thật (hết quota) | 23 test mới; phát lại cuộc chat "CN còn lịch k?" ra đúng | [slot-and-distance-labels](slot-and-distance-labels.md) |
