@@ -90,7 +90,7 @@ test('request: POST, bearer auth, no redirects, timeout signal, OpenAI body, tem
   expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${KEY}`);
   expect(f.bodies[0]).toEqual({
     model: 'm', messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hello' }],
-    max_tokens: 200, temperature: 0, response_format: { type: 'json_object' },
+    max_tokens: 200, temperature: 0, stream: false, response_format: { type: 'json_object' },
   });
   expect(keys.jsonMode).toBe('yes');
 });
@@ -217,4 +217,12 @@ test('bare 400 once json mode is known to work → no blind retry', async () => 
   const f = fakeFetch([{ status: 400, body: { error: { message: 'Bad Request' } } }, ok]);
   const r = await llm(f).call({ ...req, json: true });
   expect(r.ok).toBe(false); expect(f.bodies).toHaveLength(1);
+});
+test('gateway that streams unless told not to (9router) → plain JSON answer with provider usage', async () => {
+  const gateway = async (_url: unknown, init?: RequestInit) => JSON.parse(String(init!.body)).stream === false
+    ? new Response(JSON.stringify(ok.body), { status: 200 })
+    : new Response('data: {"choices":[{"delta":{"content":"{}"}}]}\n\ndata: [DONE]\n\n', { status: 200 });
+  const r = await llm(gateway as unknown as typeof fetch).call(req);
+  expect(r).toMatchObject({ ok: true, text: '{"ok":true}' });
+  expect(tel.calls().at(-1)).toMatchObject({ usage_source: 'provider', input_tokens: 5, output_tokens: 1 });
 });

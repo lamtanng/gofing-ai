@@ -99,6 +99,7 @@ export function createLlm(deps: LlmDeps) {
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
         max_tokens: req.max_tokens,
         temperature: 0,
+        stream: false, // some gateways (9router) stream unless told not to
         ...(withJson ? { response_format: { type: 'json_object' } } : {}),
       };
       const res = await deps.fetch(chatCompletionsUrl(cfg.baseUrl), {
