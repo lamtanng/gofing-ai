@@ -852,7 +852,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     // "căn này gần chợ không" without data for the place is still answered from the listing itself.
     const aboutPlace = placeOnly && (intent === 'ask_listing_info' ? t.places.length > 0 : t.noPlace.length > 0 || t.places.length > 0 || (!!placeOf(t.brief) && g.has('distance')))
       && !['rank', 'book', 'draft_message'].some((x) => g.has(x)) && (!g.has('search') || g.has('distance'));
-    const one = refIdx !== undefined || t.named || intent === 'ask_listing_info' ? target : undefined;
+    // One listing is meant when the message gives its place or id, asks about a listing, or points at the one in view
+    // ("căn này cách q1 bao xa": the model's reading; which listing that is, the session knows).
+    const inView = nlu.refs.some((r) => r.by === 'current');
+    const one = refIdx !== undefined || t.named || inView || intent === 'ask_listing_info' ? target : undefined;
     const several = pointedAt(t, nlu.refs.map((r) => r.index ?? -1));
     const compared = one && nlu.refs.length < 2 ? [one] : several;
 

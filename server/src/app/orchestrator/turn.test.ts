@@ -1336,3 +1336,13 @@ test('asked to cancel with nothing booked or waiting: said so, nothing else happ
   const r = await withNlu({ intent: 'cancel' }).handleTurn({ text: 'hủy lịch giúp mình' });
   expect(textOf(r.blocks)).toBe('Bạn chưa có lịch xem nào để huỷ.'); expect(briefRepo.load('R1')).toEqual(before);
 });
+test('"căn này cách q1 bn km" with a listing in view: the model says it points at that one, so only that one is measured', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await o.handleTurn({ text: 'lấy căn thứ 2' });
+  const r = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], refs: [{ raw: 'căn này', by: 'current' }], places_raw: ['Q1'] }).handleTurn({ text: 'căn này cách q1 bn km á' });
+  expect(textOf(r.blocks)).toMatch(new RegExp(`^Quãng đường ước tính tới Chợ Bến Thành: ${ids[1]} ≈ [\\d,]+ km\\.$`));
+  for (const other of ids.filter((x) => x !== ids[1])) expect(textOf(r.blocks)).not.toContain(other);
+  // no listing pointed at: every listing shown is still measured
+  const all = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], places_raw: ['Q1'] }).handleTurn({ text: 'mấy căn này cách q1 bao xa' });
+  for (const id of ids) expect(textOf(all.blocks)).toContain(id);
+});
