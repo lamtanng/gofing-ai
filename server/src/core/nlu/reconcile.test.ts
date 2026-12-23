@@ -111,3 +111,7 @@ test('asking whether the booking is done is not a request to book', () => {
   expect(rec('đặt lịch được chưa bạn', { intent: 'ask_status' }).nlu.goals).toEqual([]);
   expect(rec('đặt lịch xem căn 2 đi', { intent: 'unknown' }).nlu.goals).toEqual(['book:ref:2']);
 });
+test('"căn đó" carries no number: an index the model attached to it is a guess and is dropped', () => {
+  for (const raw of ['căn đó', 'căn này', 'cái kia', 'đó']) expect(rec(`ok ${raw}`, { intent: 'select', refs: [{ raw, index: 1 }] }).nlu.refs).toEqual([{ raw }]);
+  expect(rec('căn ở giữa đó', { intent: 'select', refs: [{ raw: 'căn ở giữa đó', index: 1 }] }).nlu.refs).toEqual([{ raw: 'căn ở giữa đó', index: 1 }]);
+});

@@ -851,7 +851,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       t.noPlace = norm.noDataPlaces;
       t.places = norm.places;
       for (const ref of nlu.refs) {
-        const known = ref.index !== undefined ? !!session.last_results[ref.index] : !!focusOf(t) && DEICTIC.test(fold(ref.raw));
+        const known = ref.index !== undefined ? !!session.last_results[ref.index] : (!!focusOf(t) || session.last_results.length === 1) && DEICTIC.test(fold(ref.raw));
         if (!known) t.unresolvedRefs.push(ref.raw);
       }
 
