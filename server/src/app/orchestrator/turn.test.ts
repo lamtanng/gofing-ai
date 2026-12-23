@@ -144,3 +144,22 @@ test('user PII is scrubbed before it is stored', async () => {
   await o.handleTurn({ text: 'tìm căn Bình Thạnh, sđt mình 0987654321' });
   expect(JSON.stringify(db.prepare('SELECT text FROM messages').all())).not.toContain('0987654321');
 });
+test('plan subtasks carry the tokens of their model calls (S1 = nlu, compose = composer)', async () => {
+  // A provider that answers like mock mode but reports usage, so calls have real token counts.
+  const { NLU_SYSTEM } = await import('../agents/prompts');
+  const keys = createKeyStore(); keys.set({ baseUrl: 'http://p.invalid/v1', model: 'm', apiKey: 'k-test' });
+  const fetchFn = (async (_u: string, init: { body: string }) => {
+    const b = JSON.parse(init.body); const sys = b.messages[0].content; const user = b.messages[1].content;
+    const content = mockResponder({ agent: sys === NLU_SYSTEM ? 'nlu' : 'composer', user });
+    return new Response(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 10 } }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const svc = createListingService(db, 'secret');
+  const llm = createLlm({ fetch: fetchFn, keys, telemetry: tel, mock: mockResponder });
+  const commits = createCommitLogRepo(db);
+  const tools = createTools({ svc, gate, now: () => NOW, bookedKeys: commits.bookedKeys });
+  const o2 = createOrchestrator({ db, svc, gate, llm, tools, telemetry: tel, clock: () => NOW, viewer: () => viewer, secret: 'secret' });
+  const r = await o2.handleTurn({ text: SAMPLE });
+  const p = o2.plans.get(r.plan_id!)!;
+  const tok = (agent: string) => p.subtasks.find((s) => s.agent === agent)!.tokens_used;
+  expect(tok('model:nlu')).toBe(110); expect(tok('model:composer')).toBe(110);
+});

@@ -234,8 +234,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     if (!validatePlan(plan).ok) { searchFlow(t); return; }
     plans.save(plan, t.session.id, t.now.toISOString());
     t.out.plan_id = plan.plan_id;
-    const budget = createBudget(plan.total_budget);
-    budget.add(nluTokens);
+    const budget = createBudget(plan.total_budget); // the S1 handler reports the nlu tokens; runPlan adds them once
     const goals = plan.goals;
     const n = Number(goals.find((g) => g.startsWith('rank:'))?.split(':')[1]) || DEFAULT_N;
     const bookGoal = goals.find((g) => g.startsWith('book'));
@@ -249,7 +248,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const block = blockOf(sub);
       handlers[sub.id] = async (ctx): Promise<StepResult> => {
         switch (block) {
-          case 'nlu': return { output: nlu };
+          case 'nlu': return { output: nlu, tokens: nluTokens };
           case 'brief_update': return { output: briefSummary(t.brief) };
           case 'search': {
             st.s = search(t);
