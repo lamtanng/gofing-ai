@@ -32,3 +32,5 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | — | Giá trị nói sau cùng được dùng ngay, thẻ đặt lịch đi theo user | ✅ Xong, chưa chạy lại với model thật | server+shared 774/774, web 67/67 | [last-value-wins](last-value-wins.md) |
 | — | Bộ dữ liệu cỡ app thật (5.000 tin) | ✅ Xong | `npx vitest run server/src/infra/listings/realistic.test.ts` → 16/16; `npm test` → 841/841 | [realistic-dataset](realistic-dataset.md) |
 | — | Câu hỏi quãng đường do code trả lời; công cụ đo nhãn của model | ✅ Xong, chưa chạy với model thật | `npm test` → 854/854; `MOCK=1 node --import tsx scripts/nlu-eval/run.ts` → bộ luật 35/73 | [distance-answers-nlu-eval](distance-answers-nlu-eval.md) |
+| — | Quãng đường nhiều nơi, nhãn giá cũ, giờ không trống, lỗi gọi model | ✅ Xong, chưa chạy lại 50 hành trình | server+shared 813/813, web 68/68 | [places-price-hour-errors](places-price-hour-errors.md) |
+| — | `DISABLED_STEPS` để so bước code với model | ✅ Xong | cùng lượt test trên | [disabled-steps](disabled-steps.md) |
