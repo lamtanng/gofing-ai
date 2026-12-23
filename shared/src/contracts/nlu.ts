@@ -6,12 +6,18 @@ export const INTENTS = [
   'ask_listing_info', 'edit_brief', 'smalltalk', 'unknown',
 ] as const;
 
-/** Model output for understanding a free-form message. Values are raw spans; code normalizes them. */
+/**
+ * The model's own reading of a span: district names (areas) or VND (budget). Only a proposal — code checks it.
+ * A malformed value is dropped instead of rejecting (and re-asking for) the whole output.
+ */
+const PatchValueSchema = z.union([z.number(), z.array(z.string().max(40)).max(10)]).optional().catch(undefined);
+
+/** Model output for understanding a free-form message. `raw` is the user's own words; code normalizes it. */
 export const NluOutputSchema = z.object({
   intent: z.enum(INTENTS),
   /** 'type[:arg]': search | rank:N | distance:landmark | book:best|ref:N|id:Lxxx | draft_message:<target> | compare */
   goals: z.array(z.string().max(40)).max(10),
-  patch: z.array(z.object({ key: BriefKeySchema, raw: z.string().max(120), mode: z.enum(['explicit', 'inferred']) })).max(12),
+  patch: z.array(z.object({ key: BriefKeySchema, raw: z.string().max(120), value: PatchValueSchema, mode: z.enum(['explicit', 'inferred']) })).max(12),
   refs: z.array(z.object({ raw: z.string().max(60), index: z.number().int().nonnegative().optional() })).max(5),
   places_raw: z.array(z.string().max(60)).max(5),
   vague: z.array(z.object({ key: z.string().max(40), raw: z.string().max(60) })).max(5),
