@@ -326,6 +326,16 @@ Model chỉ gắn nhãn điều user muốn. Code xét lần lượt các điề
 | Xác nhận gửi tin (cổng) | Như trên → lịch đi kèm đã xác nhận → giờ hẹn trong tin chưa qua | `dependency_pending`, `slot_unavailable` |
 | Đặt cọc, trả giá | Luôn chặn | Nêu điều kiện mở khoá |
 
+Các trường hợp cắt ngang:
+
+- **Thẻ hết hạn (10 phút)** không được nói là "đang chờ". Khi đưa lại, thẻ được cấp token và hạn mới.
+- **Ngày xem** phải từ hôm nay tới nửa năm sau. Ngày đã qua hoặc không có thật thì hỏi lại, không lấy ngày đã lưu thay vào.
+- **Đã qua giờ xem** thì "chốt căn" báo lịch đã qua và app không làm bước chốt thuê.
+- **Câu gộp nhiều việc:** từng việc xét điều kiện riêng. "So sánh rồi nhắn chủ nhà" khi chưa rõ căn thì vẫn so sánh, rồi hỏi căn nào.
+- **Nút bấm:** chỉ nhận giá trị mà câu hỏi đang mở đã đưa ra.
+
+Kiểm bằng `server/src/http/conditions.test.ts`.
+
 ### 6.3 Ma trận rủi ro × độ chắc
 
 | | Chắc (confirmed / rule khớp) | Vừa (inferred) | Thấp (mơ hồ) |

@@ -15,11 +15,29 @@
 | Đặt lịch căn khác → huỷ âm thầm tin nhắn đang chờ của căn đã đặt | Chỉ huỷ thẻ lịch cũ và tin của chính căn đó |
 | Đổi ngày thì vẫn bị buộc theo giờ của ngày cũ | Giờ cũ chỉ là ưu tiên |
 
+**Rà lần hai** (user yêu cầu kiểm lại): thẻ hết hạn, nút cũ, câu gộp, căn vừa bị thuê, sửa thẻ, ngày đã qua. Thêm:
+
+| Lỗi tìm được | Sửa |
+|---|---|
+| Thẻ hết hạn vẫn nói "đang chờ", đưa ra bấm thì báo hết hạn | `gate.expired`, `gate.renew` |
+| "So sánh + nhắn chủ nhà" → "Chưa có căn nào khớp" ở mọi giai đoạn | Kế hoạch không có bước tìm thì dùng danh sách trên màn hình; tin nhắn đi qua `draftFlow` |
+| Đã có lịch, nhờ "đặt lịch và nhắn" → mất phần nhắn tin | Đưa lại tin chưa gửi |
+| Sửa tin thành rỗng vẫn gửi được | `text_empty` |
+| Căn đã thuê vẫn được so sánh, đo quãng đường, trả lời như bình thường | `stillForRent` |
+| Đã xem nhà xong, "chốt căn" → "không có lịch trống" | `viewingOver` |
+| "15/12" nói ngày 17/12 → hiểu là 2027; hoặc âm thầm dùng ngày đã lưu | `isViewingDay`, `Turn.badDay` |
+| Nói lại đúng giờ của thẻ → báo "đã huỷ thẻ vì bạn đổi giờ" | `dropOutdatedBooking` so với slot của thẻ |
+| Nút nhận cả giá trị app không đưa ra | Kiểm `options` |
+
+Ngoài test, đã chạy chuỗi hành động ngẫu nhiên (hơn 100.000 bước, xen thẻ hết hạn, đổi giờ, căn bị thuê) với 17 luật bất biến: 0 vi phạm; cùng bộ này trên code trước khi sửa tìm ra 3 loại lỗi.
+
 **Interface:** `NEEDS`, `firstUnmet(action, facts)`; `ExecuteFailure` thêm `listing_unavailable`, `slot_unavailable`; `Turn.when`.
 
-**Test:** server+shared 911/911, web 69/69, typecheck sạch; `MOCK=1` 50 hành trình 18/50, 0 vi phạm cổng loại.
+**Test:** server+shared 936/936, web 70/70, typecheck sạch; `MOCK=1` 50 hành trình 18/50, 0 vi phạm cổng loại.
 
 **Hạn chế**
 - Chưa huỷ hoặc dời được lịch đã xác nhận; app tạo thẻ mới và nhắc lịch cũ còn.
 - Trùng giờ chỉ cảnh báo, không chặn.
+- Chủ nhà vẫn đặt lịch được chính căn của mình (design §17.10: owner chat như renter).
+- Lần rà hai chưa chạy được với model thật: Gemini báo hết hạn mức (429).
 - Danh sách trên màn hình không tự cập nhật khi một căn vừa được thuê; chỉ biết khi user chọn căn đó.

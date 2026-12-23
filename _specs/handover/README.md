@@ -39,4 +39,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | — | Hỏi đúng chỗ chưa rõ (mục 3 của đề) | ✅ Xong, chưa chạy lại 50 hành trình với model thật | server+shared 883/883, web 69/69 | [ask-the-right-thing](ask-the-right-thing.md) |
 | — | Chọn căn thì đi tới đặt lịch | ✅ Xong | server+shared 888/888, web 69/69 | [choose-then-view](choose-then-view.md) |
 | — | Hai bộ đo chờ và gửi lại khi provider giới hạn gọi | ✅ Xong, chưa chạy với model thật | `pacedFetch.test.ts` 7/7; provider giả: 2 lần chờ, 0 lần gọi lỗi | [paced-measuring-runs](paced-measuring-runs.md) |
-| — | Điều kiện của từng hành động (`NEEDS`) | ✅ Xong | server+shared 911/911, web 69/69 | [preconditions](preconditions.md) |
+| — | Điều kiện của từng hành động (`NEEDS`) | ✅ Xong | server+shared 936/936, web 70/70 | [preconditions](preconditions.md) |
