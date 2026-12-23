@@ -761,3 +761,19 @@ test('a distance question the model also calls a search is still answered with t
   const r = await askDistance(['sân bay', 'bách khoa'], 'căn nào gần sân bay với bách khoa hơn', { intent: 'search', goals: ['search', 'distance:landmark'] });
   expect(textOf(r.blocks)).toMatch(/tới Sân bay Tân Sơn Nhất.*tới ĐH Bách Khoa/); expect(r.plan_id).toBeUndefined();
 });
+
+// ---- what the model is told about the screen ----
+const stateSeen = () => JSON.parse(modelSaw.reqs.find((x) => x.agent === 'nlu')!.user.replace(/^<data>|<\/data>$/g, '')).state;
+test('the model is not told about a screen when nothing is on it', async () => {
+  await withNlu({ intent: 'smalltalk' }).handleTurn({ text: FREE });
+  expect(stateSeen()).toBeUndefined();
+});
+test('the model is told how many listings are shown, which one is open and which viewing waits', async () => {
+  const n = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).length;
+  await withNlu({ intent: 'smalltalk' }).handleTurn({ text: FREE });
+  expect(stateSeen()).toEqual({ list: n });
+  const booked = await o.handleTurn({ text: 'đặt lịch căn 2 thứ 7 nha' });
+  expect(cardsOf(booked.blocks).some((c: any) => c.action === 'book_viewing')).toBe(true);
+  await withNlu({ intent: 'smalltalk' }).handleTurn({ text: FREE + ' nữa' });
+  expect(stateSeen()).toMatchObject({ focus: expect.any(Number), card: expect.stringMatching(/^T7 19\/12 \d\d:\d\d$/) });
+});
