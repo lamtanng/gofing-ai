@@ -345,7 +345,7 @@ test('book without naming a listing: the focused one is used; none focused → a
   expect(questionOf(which.blocks).id).toMatch(/^unclear_reference/); expect(cardsOf(which.blocks)).toEqual([]);
   const list = questionOf(which.blocks).options.map((x: any) => x.value);
   const pick = list.findIndex((id: string) => data.listings.find((l: any) => l.id === id).viewing_slots.some((s: string) => s.startsWith('2026-12-19')));
-  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'câu tự do', index: pick }] }).handleTurn({ text: FREE });
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'câu tự do', by: 'order', index: pick }] }).handleTurn({ text: FREE });
   const r = await withNlu({ intent: 'book' }).handleTurn({ text: 'đặt lịch xem đi' });
   expect(cardsOf(r.blocks).find((c: any) => c.action === 'book_viewing').params.listing_id).toBe(list[pick]);
   expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(0);
@@ -372,7 +372,7 @@ test('edit_brief that changes nothing shows the criteria in use', async () => {
 test('the label drives the action when the model forgets goals', async () => {
   await o.handleTurn({ text: SEARCH });
   expect((await withNlu({ intent: 'compare' }).handleTurn({ text: FREE })).blocks.some((b) => b.type === 'comparison')).toBe(true);
-  expect(cardsOf((await withNlu({ intent: 'draft_message', refs: [{ raw: 'câu tự do', index: 0 }] }).handleTurn({ text: FREE })).blocks).map((c: any) => c.action)).toEqual(['send_message']);
+  expect(cardsOf((await withNlu({ intent: 'draft_message', refs: [{ raw: 'câu tự do', by: 'order', index: 0 }] }).handleTurn({ text: FREE })).blocks).map((c: any) => c.action)).toEqual(['send_message']);
 });
 test('after "which listing?", picking one answers the original question instead of booking it', async () => {
   await o.handleTurn({ text: SEARCH });
@@ -961,7 +961,7 @@ test('a message about a booked listing carries the time of the viewing; a second
 });
 test('a message to another owner leaves the waiting booking alone', async () => {
   const { b } = await bookFirst(false);
-  const r = await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn hai', index: 1 }] }).handleTurn({ text: 'nhắn chủ căn hai giúp mình' });
+  const r = await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn hai', by: 'order', index: 1 }] }).handleTurn({ text: 'nhắn chủ căn hai giúp mình' });
   expect(cardsOf(r.blocks).map((c: any) => c.params.listing_id)).toEqual(['L006']); expect(pendingBooking()?.id).toBe(b.id);
 });
 test('choosing or booking a listing that already has a viewing says so; only a different time makes a new card', async () => {
@@ -977,7 +977,7 @@ test('choosing or booking a listing that already has a viewing says so; only a d
 test('a listing that is no longer for rent cannot be booked or written about', async () => {
   await o.handleTurn({ text: LISTED }); rent('L002');
   for (const intent of ['select', 'book', 'draft_message'] as const) {
-    const r = await act(intent, { refs: [{ raw: 'nha', index: 0 }] }); expect(textOf(r.blocks)).toMatch(/L002 không còn cho thuê/); expect(cardsOf(r.blocks)).toEqual([]);
+    const r = await act(intent, { refs: [{ raw: 'nha', by: 'order', index: 0 }] }); expect(textOf(r.blocks)).toMatch(/L002 không còn cho thuê/); expect(cardsOf(r.blocks)).toEqual([]);
   }
 });
 test('distance and comparison need a list; with none, nothing arbitrary is listed', async () => {
@@ -1000,9 +1000,9 @@ test('another day without a free slot: the confirmed viewing is said to remain',
 });
 test('booking another listing leaves the waiting message of a booked one alone; only one viewing waits at a time', async () => {
   const { m } = await bookFirst(true); // L002 booked, its message not sent yet
-  const r = await withNlu({ intent: 'book', refs: [{ raw: 'căn hai', index: 1 }], patch: [{ key: 'viewing_date', raw: 'chủ nhật', mode: 'explicit' }] }).handleTurn({ text: 'đặt thêm căn hai chủ nhật nha' });
+  const r = await withNlu({ intent: 'book', refs: [{ raw: 'căn hai', by: 'order', index: 1 }], patch: [{ key: 'viewing_date', raw: 'chủ nhật', mode: 'explicit' }] }).handleTurn({ text: 'đặt thêm căn hai chủ nhật nha' });
   expect(bookCardOf(r.blocks).params.listing_id).toBe('L006'); expect(gate.execute(m.id, m.token).ok).toBe(true);
-  const again = await withNlu({ intent: 'book', refs: [{ raw: 'căn hai', index: 1 }], patch: [{ key: 'viewing_date', raw: 'thứ 2', mode: 'explicit' }] }).handleTurn({ text: 'thôi căn hai qua thứ 2 nha' });
+  const again = await withNlu({ intent: 'book', refs: [{ raw: 'căn hai', by: 'order', index: 1 }], patch: [{ key: 'viewing_date', raw: 'thứ 2', mode: 'explicit' }] }).handleTurn({ text: 'thôi căn hai qua thứ 2 nha' });
   expect(gate.listPending().filter((c) => c.action === 'book_viewing')).toHaveLength(1); expect(gate.listPending().filter((c) => c.action === 'send_message')).toHaveLength(1);
   expect(bookCardOf(again.blocks).params.slot).toBe('2026-12-21T18:30:00+07:00');
 });
@@ -1115,10 +1115,14 @@ test('the model is told the owners of the listings shown, in the order shown, an
   expect(state.owners).toEqual(shown.map((l: any) => l.contact.name.replace(/\s*\(.*?\)/g, '').trim()));
   expect(modelSaw.reqs[0].user).not.toMatch(/0\d{2}[\d*]{4,}|\+84/); for (const l of shown) expect(modelSaw.reqs[0].user).not.toContain(l.title);
 });
-test('a listing the model points at by its owner is answered directly', async () => {
+test('a listing the model points at by its owner is answered directly, with or without the label, whatever position it wrote', async () => {
   const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks);
-  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 2pn của a Phúc', index: 2 }] }).handleTurn({ text: 'căn 2pn của a Phúc có cho nuôi pet k' });
-  expect(textOf(r.blocks).startsWith(`${shown[2].id}: `)).toBe(true); expect(questionOf(r.blocks)).toBeUndefined();
+  const at = shown.findIndex((l: any) => shown.filter((x: any) => l.contact.name === x.contact.name).length === 1);
+  const given = shown[at].contact.name.split(' ').at(-1);
+  for (const ref of [{ raw: `căn 2pn của a ${given}`, index: at }, { raw: `căn 2pn của a ${given}`, index: at + 1 }, { raw: `căn của a ${given}`, by: 'owner' as const, owner: given }]) {
+    const r = await withNlu({ intent: 'ask_listing_info', refs: [ref] }).handleTurn({ text: `căn 2pn của a ${given} có cho nuôi pet k` });
+    expect(textOf(r.blocks).startsWith(`${shown[at].id}: `)).toBe(true); expect(questionOf(r.blocks)).toBeUndefined();
+  }
 });
 const PETS = /cho nuôi|không nhận thú cưng|chưa rõ chính sách thú cưng/;
 test('"căn nào cho nuôi thú cưng nữa?" is answered for every listing shown, not for the one that is open', async () => {
@@ -1142,22 +1146,74 @@ test('a listing the message points at wins over a "list" goal the model adds', a
   expect(textOf(third.blocks).startsWith(`${shown[2]}: `)).toBe(true);
 });
 test('two listings pointed at (same owner): the question is answered for both', async () => {
-  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
-  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của anh Tuấn', index: 1 }, { raw: 'căn của anh Tuấn', index: 2 }] }).handleTurn({ text: 'căn của anh Tuấn có cho nuôi mèo không' });
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks);
+  const twice = shown.filter((l: any) => shown.filter((x: any) => x.contact.name === l.contact.name).length === 2);
+  const given = twice[0].contact.name.replace(/\s*\(.*?\)/g, '').trim().split(' ').at(-1);
+  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: `căn của anh ${given}`, by: 'owner', owner: given }] }).handleTurn({ text: `mấy căn của anh ${given} có cho nuôi mèo không` });
   const t = textOf(r.blocks);
-  expect(t).toMatch(/^Trong 2 căn/); expect(t).toContain(shown[1]); expect(t).toContain(shown[2]); expect(t).not.toContain(shown[0]);
+  expect(t).toMatch(/^Trong 2 căn/); expect(t).toContain(twice[0].id); expect(t).toContain(twice[1].id);
+  for (const l of shown) if (!twice.includes(l)) expect(t).not.toContain(l.id);
 });
 test('asked "which listing?" twice: the answer still goes to the question first asked', async () => {
   const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
-  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của a Phúc' }] }).handleTurn({ text: 'căn của a Phúc có cho nuôi pet k' });
-  const again = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 2pn của a Phúc' }] }).handleTurn({ text: 'căn 2pn của a Phúc á' });
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn hồi sáng', by: 'other' }] }).handleTurn({ text: 'căn hồi sáng có cho nuôi pet k' });
+  const again = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 2pn hồi sáng', by: 'other' }] }).handleTurn({ text: 'căn 2pn hồi sáng á' });
   const q = questionOf(again.blocks);
   const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: shown[0] } });
   expect(textOf(r.blocks)).toMatch(new RegExp(`^${shown[0]}: (?:cho nuôi|không nhận thú cưng|chưa rõ chính sách thú cưng)[^,]*\\.$`));
 });
 test('asked "which listing?" twice with a new question in the second message: the new question is the one answered', async () => {
   const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
-  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của a Phúc' }] }).handleTurn({ text: 'căn của a Phúc có cho nuôi pet k' });
-  const other = questionOf((await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của a Phúc' }] }).handleTurn({ text: 'căn của a Phúc có chỗ để xe không' })).blocks);
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn hồi sáng', by: 'other' }] }).handleTurn({ text: 'căn hồi sáng có cho nuôi pet k' });
+  const other = questionOf((await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn hồi sáng', by: 'other' }] }).handleTurn({ text: 'căn hồi sáng có chỗ để xe không' })).blocks);
   expect(textOf((await o.handleTurn({ quick_reply: { question_id: other.id, value: shown[0] } })).blocks)).toMatch(/chỗ để xe/);
+});
+
+// ---- how a listing is pointed at ----
+const ownerOf = (l: any) => l.contact.name.replace(/\s*\(.*?\)/g, '').trim();
+test('"lấy căn này đi" is the listing that is open, even when the model writes a position next to it', async () => {
+  for (const ref of [{ raw: 'căn này', index: 1 }, { raw: 'căn này', by: 'current', index: 1 }, { raw: 'căn này', by: 'current' }] as const) {
+    await o.newSession();
+    const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+    await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 1', by: 'order', index: 0 }] }).handleTurn({ text: 'căn 1 có chỗ để xe không' });
+    const r = await withNlu({ intent: 'select', refs: [ref] }).handleTurn({ text: 'lấy căn này đi' });
+    expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual([shown[0]]);
+  }
+});
+test('a listing pointed at by its owner is answered alone, even when the model also says the whole list', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks);
+  const solo = shown.findIndex((l: any) => shown.filter((x: any) => ownerOf(x) === ownerOf(l)).length === 1);
+  const name = ownerOf(shown[solo]); const given = name.split(' ').at(-1)!;
+  const text = `căn của a ${given} có cho nuôi pet k`;
+  const r = await withNlu({ intent: 'ask_listing_info', goals: ['list'], refs: [{ raw: `căn của a ${given}`, by: 'owner', owner: name, index: (solo + 1) % shown.length }] }).handleTurn({ text });
+  expect(textOf(r.blocks).startsWith(`${shown[solo].id}: `)).toBe(true); expect(questionOf(r.blocks)).toBeUndefined();
+});
+test('choosing "the listing of" an owner who has two on screen asks which of the two, and no others', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks);
+  const twice = shown.filter((l: any) => shown.filter((x: any) => ownerOf(x) === ownerOf(l)).length === 2);
+  expect(twice).toHaveLength(2);
+  const name = ownerOf(twice[0]);
+  const r = await withNlu({ intent: 'select', refs: [{ raw: `căn của ${name}`, by: 'owner', owner: name }] }).handleTurn({ text: `lấy căn của ${name}` });
+  expect(questionOf(r.blocks).options.map((x: any) => x.value)).toEqual(twice.map((l: any) => l.id));
+  expect(cardsOf(r.blocks)).toEqual([]);
+  const picked = await o.handleTurn({ quick_reply: { question_id: questionOf(r.blocks).id, value: twice[1].id } });
+  expect(listingsOf(picked.blocks).map((l: any) => l.id)).toEqual([twice[1].id]);
+});
+test('a listing described by its price is asked about, not taken for the one that is open', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await o.handleTurn({ text: 'căn thứ 2' });
+  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn 7.5 tr', by: 'other' }] }).handleTurn({ text: 'căn 7.5 tr có cho nuôi pet k' });
+  expect(questionOf(r.blocks).id).toMatch(/^unclear_reference/); expect(textOf(r.blocks)).not.toContain(`${shown[1]}:`);
+});
+test('an owner who is not on screen: the app asks which listing instead of answering for another', async () => {
+  await o.handleTurn({ text: SEARCH });
+  await o.handleTurn({ text: 'căn thứ 2' });
+  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn của anh Zed', by: 'owner', owner: 'Anh Zed' }] }).handleTurn({ text: 'căn của anh Zed có cho nuôi mèo không' });
+  expect(questionOf(r.blocks).id).toMatch(/^unclear_reference/);
+});
+test('"all the listings shown" from the model is the list question', async () => {
+  const shown = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id as string);
+  await o.handleTurn({ text: 'căn thứ 2' });
+  const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'mấy chỗ đó', by: 'all' }] }).handleTurn({ text: 'mấy chỗ đó có cho nuôi mèo không' });
+  expect(textOf(r.blocks)).toMatch(new RegExp(`^Trong ${shown.length} căn đang hiện: `));
 });

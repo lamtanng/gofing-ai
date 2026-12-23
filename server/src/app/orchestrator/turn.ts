@@ -87,6 +87,8 @@ type Turn = {
   badDay?: boolean;
   /** a number was said that is not on the list ("căn thứ 9") */
   offList?: boolean;
+  /** the listings a reference could mean (two of one owner): the only ones offered when the app asks which */
+  among?: string[];
   /** the listing the message names by its id */
   named?: string;
   /** saved values this message replaced: named in the reply and offered back */
@@ -1056,8 +1058,15 @@ export function createOrchestrator(d: OrchestratorDeps) {
         t.badDay = true; t.when ??= 'day';
         t.out.notices.push({ level: 'warn', text: fill(COPY.date_unread, { raw: v.raw.replace(/\?/g, '') }) });
       }
+      // "lấy căn của chị Lan" when she has two on screen: one listing is needed, so the app asks which of the two.
+      const sameOwner = [...new Set(nlu.refs.flatMap((r) => (r.by === 'owner' && r.index !== undefined && session.last_results[r.index] ? [session.last_results[r.index]] : [])))];
+      if (sameOwner.length > 1 && nlu.intent !== 'ask_listing_info' && nlu.intent !== 'compare' && !nlu.goals.includes('compare')) {
+        t.among = sameOwner;
+        nlu = { ...nlu, refs: nlu.refs.filter((r) => r.by !== 'owner').concat({ raw: nlu.refs.find((r) => r.by === 'owner')!.raw, by: 'other' }) };
+      }
       for (const ref of nlu.refs) {
-        const known = ref.index !== undefined ? !!session.last_results[ref.index] : !!focusOf(t) || session.last_results.length === 1; // no number said: the listing in focus, else ask
+        // no number said: the listing in focus, else ask. A listing only described ("căn 7,5 triệu", an owner not on screen) is never taken for the one in focus.
+        const known = ref.index !== undefined ? !!session.last_results[ref.index] : ref.by !== 'other' && (!!focusOf(t) || session.last_results.length === 1);
         if (known) continue;
         t.unresolvedRefs.push(ref.raw);
         if (ref.index !== undefined) t.offList = true;
@@ -1081,6 +1090,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
         lastResultsCount: session.last_results.length, vague: t.vague, intentUnknown: t.intentUnknown,
       });
       t.question = pickQuestion(ambs, optionSource(t));
+    }
+    // Asked which listing when only a few can be meant: offer those, numbered as on screen.
+    if (t.among && t.question?.id.startsWith('unclear_reference')) {
+      const options = t.question.options.filter((x) => t.among!.includes(x.value));
+      if (options.length > 1) t.question = { ...t.question, text: fill(COPY.unclear_ref_among, { n: options.length }), options };
     }
     t.out.question = t.question ?? null;
 

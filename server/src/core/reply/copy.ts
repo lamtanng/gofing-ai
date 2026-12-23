@@ -24,6 +24,7 @@ export const COPY = {
   missing_date: 'Bạn muốn xem nhà vào ngày nào?',
   missing_generic: 'Bạn cho mình biết thêm về tiêu chí "{label}" được không?',
   unclear_ref: 'Danh sách hiện có {n} căn — bạn muốn chọn căn nào?',
+  unclear_ref_among: 'Có {n} căn khớp với ý bạn — bạn muốn nói căn nào?',
   unclear_ref_empty: 'Mình chưa đưa ra danh sách căn nào — bạn muốn mình tìm theo tiêu chí hiện có không?',
   vague_intent: 'Bạn muốn mình làm gì tiếp theo?',
   vague_weekend: 'Bạn muốn xem vào thứ 7 hay chủ nhật?',
