@@ -9,6 +9,7 @@ export function createPlansRepo(db: Db) {
   const one = db.prepare(`SELECT json FROM plans WHERE id = ?`);
   const subs = db.prepare(`SELECT id, status, tokens_used FROM subtasks WHERE plan_id = ?`);
   const latest = db.prepare(`SELECT id FROM plans WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`);
+  const ofTask = db.prepare(`SELECT id FROM plans WHERE task_id = ? ORDER BY created_at, rowid`);
   const budgetOf = (s: Subtask) => (s.budget?.input_tokens ?? 0) + (s.budget?.output_tokens ?? 0);
   return {
     save(p: Plan, session_id: string | null, at: string) {
@@ -24,6 +25,7 @@ export function createPlansRepo(db: Db) {
       p.subtasks = p.subtasks.map((s) => ({ ...s, status: live.get(s.id)?.status ?? s.status, tokens_used: live.get(s.id)?.tokens_used ?? s.tokens_used ?? 0 }));
       return p;
     },
+    byTask(task_id: string): Plan[] { return (ofTask.all(task_id) as { id: string }[]).map((r) => this.get(r.id)!); },
     latest: (task_id: string): string | null => (latest.get(task_id) as { id: string } | undefined)?.id ?? null,
     clear() { db.exec(`DELETE FROM subtasks; DELETE FROM plans;`); },
   };
