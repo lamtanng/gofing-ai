@@ -22,3 +22,4 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 12 | Planner (template DAG) | ✅ Xong (agent song song) | `npx vitest run server/src/core/planner` → 31/31 | [task-12](task-12-planner.md) |
 | 13 | LLM client, kho key, đo token | ✅ Xong (agent song song) | `npx vitest run server/src/infra/llm server/src/infra/repos/telemetry.test.ts` → 51/51 | [task-13](task-13-llm-client.md) |
 | 14 | Hiểu câu (rule/nlu) + composer | ✅ Xong | `npx vitest run server/src/core/nlu server/src/app/agents` → 78/78 | [task-14](task-14-nlu-composer.md) |
+| 16 | Tools registry + DAG executor | ✅ Xong | `npx vitest run server/src/app/executor server/src/app/tools` → 17/17 | [task-16](task-16-tools-executor.md) |
