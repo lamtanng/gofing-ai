@@ -143,6 +143,7 @@ Tóm tắt các mục "Lệch so với plan" trong `_specs/handover/task-*.md`. 
 | 17 — Orchestrator | nlu và cập nhật Brief chạy trước khi lập plan (goals lấy từ nlu), S1/S2 trong plan chỉ trả lại kết quả đã có; tạo đề xuất mới thì huỷ thẻ đang chờ cũ (không để hai lịch hẹn treo cùng lúc); lượt chọn căn hoặc bấm nút soạn tin bằng template (0 token); đã chọn được slot thì không hỏi `viewing_time`, nêu thành giả định sửa được trên thẻ; câu ≥ 2 goal nhưng thiếu tiêu chí bắt buộc thì tìm rồi hỏi, chưa lập plan |
 | 18 — HTTP | Reset seed lại `data/sample.json` và **giữ giờ giám khảo** (đặt lại giờ giữa các lần thử là việc của giám khảo, không nên mất khi reset); DB ở `var/` chứ không ở `data/` (volume sẽ che `sample.json`); vai mặc định `guest`, `user_id` suy ra từ vai; `hash_secret` cho hash SĐT tự sinh một lần và lưu trong `app_state` (không phải key, cần để gộp trùng ổn định qua restart); lọc PII nội dung sửa ở route; executor đặt lịch kiểm lại slot lúc thực thi; lịch sử trả về được che lại theo vai hiện tại |
 | 22 — Docker | Volume gắn `/app/var`; chạy `node --import tsx` (không `npx`, tránh gọi mạng lúc khởi động); user `node`, không root; image giữ dev deps để không cần bước compile server; thêm `scripts/gate-check.sh` |
+| Review cuối (minor) | Nút "Bỏ qua" gọi `POST /api/confirmations/:id/cancel` (huỷ cả tin nhắn liên kết, có audit); lịch sử phiên hiện thẻ ở trạng thái hiện tại (token mới sau khi sửa); fixture chuyển ra `server/test/`, thêm `no-hardcode.test.ts` chặn id dữ liệu trong code production; chế độ JSON tự lùi cả khi provider trả 400 không nêu lý do (chỉ khi chưa dò được) |
 | Review cuối | Câu mới mâu thuẫn Brief đã chốt: không chạy gì trên giá trị cũ, hỏi 1 câu gộp mọi thay đổi, giữ goals rồi chạy tiếp khi user chọn; nhận diện SĐT rộng hơn (tối đa 3 ký tự ngăn cách, tiền tố `84` trần, số bàn `02x`), che cả `contact.name` và `area`, xoá hẳn SĐT (kể cả đã che) khỏi dữ liệu gửi model; tin nhắn không kèm lịch hẹn không có `{{slot}}`; "căn N" là tham chiếu; soạn tin / so sánh một bước chạy đúng việc; đặt cọc và trả giá bắt bằng code trước nlu, luôn chặn, có ghi audit |
 
 ---
@@ -201,13 +202,12 @@ Khi mâu thuẫn, thứ tự ưu tiên là design > plan > code. Các chỗ dư�
 
 1. **Nhật ký token với provider thật** (ARCHITECTURE.md, Phụ lục B hiện là số ước lượng) và đối chiếu với `total_budget`.
 2. **Kiểm thử tay trên giao diện** (bấm qua các màn trên container). Phần API và cổng an toàn đã kiểm tự động (`api.test.ts`, `scripts/gate-check.sh`).
-4. **Endpoint huỷ thẻ xác nhận** (`POST /api/confirmations/:id/cancel`), để nút Huỷ trên UI có tác dụng ở server.
-5. **Chuyển `Candidate`, `Ranked`, `Relaxation` và `call_ids` của subtask vào `shared/src/contracts`** (đề xuất của handover Task 9 và 12).
-6. **Model planner fallback** cho ý định ngoài template, kiểm tra bằng `validatePlan` sẵn có.
-7. **Mở rộng rule tiếng Việt**: nhiều giá trị mỗi tiêu chí, phủ định, ngày tương đối dài hơn, tiền bằng chữ.
-8. **Gộp trùng**: dùng thêm độ giống chữ như tín hiệu phụ; nhận thêm kiểu định danh căn.
-9. **Đặt cọc và thương lượng** chạy thật (hiện chỉ thiết kế, luôn bị chặn).
-10. **UI**: lọc lựa chọn `vague_intent` theo ngữ cảnh, xem lịch sử nhiều plan.
+3. **Chuyển `Candidate`, `Ranked`, `Relaxation` và `call_ids` của subtask vào `shared/src/contracts`** (đề xuất của handover Task 9 và 12).
+4. **Model planner fallback** cho ý định ngoài template, kiểm tra bằng `validatePlan` sẵn có.
+5. **Mở rộng rule tiếng Việt**: nhiều giá trị mỗi tiêu chí, phủ định, ngày tương đối dài hơn, tiền bằng chữ.
+6. **Gộp trùng**: dùng thêm độ giống chữ như tín hiệu phụ; nhận thêm kiểu định danh căn.
+7. **Đặt cọc và thương lượng** chạy thật (hiện chỉ thiết kế, luôn bị chặn).
+8. **UI**: lọc lựa chọn `vague_intent` theo ngữ cảnh, xem lịch sử nhiều plan.
 
 ---
 

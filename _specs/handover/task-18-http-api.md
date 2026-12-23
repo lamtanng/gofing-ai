@@ -48,6 +48,7 @@
 | `DELETE /api/brief/:key`, `DELETE /api/brief` | Xoá một key, hoặc xoá Brief và seen ids |
 | `POST /api/confirmations/:id/edit` | Body `{slot?, note?, text?}`. Chỉ nhận slot còn trống của đúng tin đó. `text` và `note` qua `scrubPii`. Body `{}` thì cấp token mới |
 | `POST /api/confirmations/:id/execute` | Body `{token}`. Thành công trả 200 `{ok, result}`. `not_found` trả 404, `blocked` trả 403, mọi lỗi khác trả 409 `{ok:false, reason}` |
+| `POST /api/confirmations/:id/cancel` | (thêm sau review) Thẻ đang chờ thì chuyển sang `cancelled`, huỷ luôn thẻ tin nhắn liên kết. Không tìm thấy trả 404; đã dùng hoặc đã huỷ trả 409 |
 | `GET /api/log` | `{task_id, latest_plan_id, calls}` |
 | `GET /api/plans/:id` | Plan, hoặc 404 |
 | `GET /api/audit` | Nhật ký audit |

@@ -632,7 +632,7 @@ Code: `server/src/app.ts` (`buildApp`), `server/src/http/context.ts` (nối modu
 |---|---|
 | Chat | `POST /api/chat`, `GET /api/session` |
 | Brief | `GET /api/brief`, `PATCH /api/brief/:key`, `DELETE /api/brief/:key`, `DELETE /api/brief` |
-| Xác nhận | `POST /api/confirmations/:id/edit`, `POST /api/confirmations/:id/execute` |
+| Xác nhận | `POST /api/confirmations/:id/edit`, `POST /api/confirmations/:id/execute`, `POST /api/confirmations/:id/cancel` (huỷ cả thẻ tin nhắn liên kết) |
 | Plan và log | `GET /api/plans/:id`, `GET /api/log`, `GET /api/log/export`, `GET /api/audit` |
 | Cài đặt model | `GET /api/settings/llm` (dạng che), `POST /api/settings/llm`, `POST /api/settings/llm/test`, `DELETE /api/settings/llm` |
 | Admin (giám khảo) | `POST /api/admin/import?mode=append\|replace`, `POST /api/admin/new-session`, `POST /api/admin/reset`, `POST /api/admin/role {role, owner_id?}`, `POST /api/admin/clock {iso}`, `POST /api/admin/task {task_id}` |
@@ -648,7 +648,7 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **65 file, 675 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau review cuối: **65 file, 683 test pass**, `npm run typecheck` sạch.
 
 | Nhóm | Test tiêu biểu |
 |---|---|
