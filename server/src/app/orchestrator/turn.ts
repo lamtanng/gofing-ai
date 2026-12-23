@@ -33,6 +33,7 @@ import { runNlu } from '../agents/nlu';
 import type { LlmLike } from '../agents/types';
 import { createBudget, type Pressure } from '../executor/budget';
 import { runPlan, type StepCtx, type StepResult } from '../executor/run';
+import type { Step } from './steps';
 import type { Tools } from '../tools/registry';
 import type { Db } from '../../infra/db/db';
 import type { ActionGate } from '../../infra/gate/actionGate';
@@ -46,6 +47,8 @@ import type { Telemetry } from '../../infra/repos/telemetry';
 export type OrchestratorDeps = {
   db: Db; svc: ListingService; gate: ActionGate; llm: LlmLike; tools: Tools; telemetry: Telemetry;
   clock: () => Date; viewer: () => Viewer; secret: string;
+  /** test switch (DISABLED_STEPS): code steps to skip */
+  disabledSteps?: ReadonlySet<Step>;
 };
 
 const SEARCH_SHOW = 5;
@@ -703,8 +706,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
     let nluIds: string[] = [];
     if (undo) nlu = { intent: 'edit_brief', goals: ['search'], patch: [], refs: [], places_raw: [], vague: [] };
     else if (!quick && text) {
-      const fin = detectFinancial(text);
-      const fp = fin ? null : fastPath(text, { lastResults: session.last_results, ...(pending && { pendingQuestion: pending }) });
+      const off = (s: Step) => !!d.disabledSteps?.has(s);
+      const fin = off('finance') ? null : detectFinancial(text);
+      const fp = fin || off('shortcuts') ? null : fastPath(text, { lastResults: session.last_results, ...(pending && { pendingQuestion: pending }) });
       if (fin) financialFlow(t, fin);
       else if (fp?.kind === 'answer') quick = { question_id: fp.question_id, value: fp.value };
       else if (fp?.kind === 'select') selectFlow(t, session.last_results[fp.index]);
@@ -714,7 +718,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
         const r = await runNlu(llm, { text, briefSummary: briefSummary(t.brief), recent: sessions.recentUserTexts(session.id, 4).slice(0, -1),
           ...(pending && { pending: { question: pending.text, options: pending.options.map((o) => o.label) } }) });
         // What the message states outright (which listing, which day, how many, what is ruled out) is read by code and wins.
-        const rec = reconcile(r.output, text, {
+        const rec: ReturnType<typeof reconcile> = off('reconcile') ? { nlu: r.output } : reconcile(r.output, text, {
           lastResults: session.last_results, listingIds: d.svc.all().filter((l) => l.status.trim().toLowerCase() === 'active').map((l) => l.id), places: d.svc.places(),
           booking: !!pending?.key?.startsWith('viewing_') || d.gate.listPending().some((c) => c.action === 'book_viewing'),
         });
