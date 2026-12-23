@@ -10,6 +10,9 @@ const PET_TEXT: Record<PetPolicy, string> = {
 /** Accented "chó" only: folded "cho" is also the very common "cho". */
 const asksPet = (q: string) => /chó|mèo/i.test(q.normalize('NFC')) || /\b(meo|thu cung|pet)\b/.test(fold(q));
 
+/** The words are part of an amenity the question asks about ("chợ" in "gần chợ không"): a fact of the listing, not a place to measure to. */
+export const partOfAmenity = (question: string, words: string) => { const w = fold(words).trim(); return !!w && extractFeatures(question).some((feat) => fold(feat).split(' ').includes(w) || fold(feat) === w); };
+
 /** The question names something the listing fields can answer: an amenity or pets. */
 export const hasTopic = (q: string) => extractFeatures(q).length > 0 || asksPet(q);
 const PET_ORDER: PetPolicy[] = ['all_ok', 'cat_ok', 'dog_ok', 'unknown', 'none'];

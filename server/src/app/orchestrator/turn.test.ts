@@ -1280,3 +1280,13 @@ test('asked when to view, a question about a day is still a question: that day\'
   const r = await withNlu({ intent: 'ask_slots', patch: [{ key: 'viewing_date', raw: 'thứ 7', mode: 'explicit' }] } as any).handleTurn({ text: 'thứ 7 còn giờ nào' });
   expect(cardsOf(r.blocks)).toEqual([]); expect(questionOf(r.blocks).options.map((x: any) => x.label)).toEqual(['T7 19/12 17:00']);
 });
+test('"gần chợ" is something a listing says about itself: asked as a distance, it is answered from the listings, not as a place without data', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SEARCH })).blocks).map((l: any) => l.id);
+  const all = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], places_raw: ['chợ'] }).handleTurn({ text: 'có căn nào gần chợ cho tiện không' });
+  expect(textOf(all.blocks)).toMatch(/^Trong \d+ căn đang hiện: .*gần chợ/); expect(JSON.stringify(all.blocks)).not.toMatch(/Chưa có dữ liệu địa điểm/);
+  const one = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], refs: [{ raw: 'căn 2', by: 'order', index: 1 }], places_raw: ['chợ'] }).handleTurn({ text: 'căn 2 gần chợ không ạ' });
+  expect(textOf(one.blocks)).toMatch(new RegExp(`^${ids[1]}: .*gần chợ`)); expect(JSON.stringify(one.blocks)).not.toMatch(/Chưa có dữ liệu địa điểm/);
+  // a named market is a place: with no data for it, that is still said
+  const named = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], places_raw: ['chợ Hạnh Thông Tây'] }).handleTurn({ text: 'mấy căn này cách chợ Hạnh Thông Tây bao xa' });
+  expect(JSON.stringify(named.blocks)).toMatch(/Chưa có dữ liệu địa điểm/);
+});

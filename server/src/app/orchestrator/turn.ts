@@ -21,7 +21,7 @@ import { buildPlan } from '../../core/planner/build';
 import { validatePlan } from '../../core/planner/validate';
 import { scrubPii } from '../../core/privacy/pii';
 import { COPY, CRITERION_LABEL, fill } from '../../core/reply/copy';
-import { hasTopic, listAnswer, listingAnswer } from '../../core/reply/listingInfo';
+import { hasTopic, listAnswer, listingAnswer, partOfAmenity } from '../../core/reply/listingInfo';
 import { renderBlocks, type TurnOutcome } from '../../core/reply/render';
 import { dedupeListings, type DedupeGroup } from '../../core/search/dedupe';
 import { filterListings, isStalePrice, type Candidate, type Relaxation } from '../../core/search/filter';
@@ -1077,8 +1077,13 @@ export function createOrchestrator(d: OrchestratorDeps) {
         const said = key === 'areas' && norm.exclude.length ? fill(COPY.value_except, { value: shown, excluded: norm.exclude.join(', ') }) : shown;
         assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) || norm.rewritten.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : said}`);
       }
-      t.noPlace = norm.noDataPlaces;
+      // "căn này gần chợ không": no place to measure to, but an amenity the listings state. Read as a distance question
+      // with nowhere else to measure, it is a question about the listings.
+      t.noPlace = norm.noDataPlaces.filter((raw) => !partOfAmenity(text, raw));
       t.places = norm.places;
+      if (t.noPlace.length < norm.noDataPlaces.length && !t.noPlace.length && !t.places.length && nlu.intent === 'ask_distance') {
+        nlu = { ...nlu, intent: 'ask_listing_info', goals: nlu.goals.filter((x) => x === 'list') };
+      }
       // A day that cannot be read ("31/2", "qua Tết") is said so instead of being dropped in silence.
       for (const v of norm.vague) if (v.key === 'viewing_date' && isUnread(resolveDateTime(v.raw, now)?.date, now)) {
         t.badDay = true; t.when ??= 'day';
