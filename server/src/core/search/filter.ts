@@ -79,7 +79,9 @@ export function filterListings(ls: Listing[], brief: Brief, now: Date, opts: Fil
     if (stale_price) {
       if (c.max !== undefined && l.price_vnd > c.max) continue;
       budget_status = 'unconfirmed';
-    } else if (c.max === undefined || l.price_vnd <= c.max) {
+    } else if (c.max === undefined) {
+      budget_status = 'unconfirmed'; // no budget given: nothing to be within
+    } else if (l.price_vnd <= c.max) {
       budget_status = 'within';
     } else if (l.price_vnd <= c.max * (1 + tol)) {
       budget_status = 'over';

@@ -147,3 +147,7 @@ test('fallback: both relaxations at once are both reported', () => {
   expect(r.candidates.map((c) => [c.listing.id, c.budget_status, c.pet_unknown])).toEqual([['OU', 'over', true]]);
   expect(r.relaxed).toEqual(['pet_unknown', 'budget_tolerance']);
 });
+
+test('without a budget nothing is "within" it', () => {
+  for (const b of [brief([]), brief([crit('areas', ['Bình Thạnh'])])]) expect(filterListings([ok], b, NOW)[0].budget_status).toBe('unconfirmed');
+});
