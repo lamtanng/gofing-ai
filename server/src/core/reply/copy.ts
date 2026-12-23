@@ -48,6 +48,8 @@ export const COPY = {
   result_relaxed_budget: 'Không có căn nào đúng ngân sách, đây là các căn vượt tối đa 5%.',
   result_partial: 'Mình tìm tạm được {n} căn theo các tiêu chí đang có.',
   select_done: 'Bạn chọn căn {id}.',
+  done_booked: 'Đã đặt lịch xem {id} lúc {slot}.',
+  done_message: 'Đã gửi tin nhắn cho chủ nhà căn {id}.',
   select_missing: 'Không tìm thấy căn đó trong danh sách vừa hiện.',
   new_found: 'Có {n} căn mới kể từ lần tìm trước.',
   new_none: 'Chưa có căn mới kể từ lần tìm trước.',
