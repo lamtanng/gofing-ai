@@ -1,0 +1,45 @@
+import type { NluOutput } from '@gofind/shared/contracts';
+import { CASES } from '../../../../scripts/nlu-eval/cases';
+import { grade } from '../../../../scripts/nlu-eval/grade';
+import { detectFinancial, fastPath } from '../../core/nlu/fastpath';
+
+const out = (o: Partial<NluOutput> = {}): NluOutput => ({ intent: 'unknown', goals: [], patch: [], refs: [], places_raw: [], vague: [], ...o });
+
+test('a reading that meets every expectation has no misses', () => {
+  const nlu = out({
+    intent: 'book', goals: ['book:ref:2', 'distance:landmark'], refs: [{ raw: 'căn 2', index: 1 }], places_raw: ['Quận 1'],
+    patch: [{ key: 'viewing_date', raw: 'thứ 7', mode: 'explicit' }], vague: [{ key: 'viewing_time', raw: 'buổi nào đó' }], exclude_areas: ['q7'],
+  });
+  expect(grade({ intent: ['select', 'book'], goals: ['book', 'distance'], noGoals: ['search'], keys: ['viewing_date', 'viewing_time'], noKeys: ['areas'],
+    place: 'quan 1', refs: [1], exclude: ['Quận 7'], values: { budget_max_vnd: [9e6, 10e6], areas: ['Gò Vấp', 'Quận 3'], pet: 'cat' } },
+  nlu, { budget_max_vnd: 9.9e6, areas: ['Quận 3', 'Gò Vấp'], pet: 'cat' })).toEqual([]);
+});
+test('each kind of miss is named', () => {
+  const nlu = out({ intent: 'search', goals: ['search', 'rank:1'], patch: [{ key: 'areas', raw: 'thủ đức', mode: 'explicit' }], places_raw: ['thủ đức'] });
+  expect(grade({ intent: ['compare'], goals: ['distance'], noGoals: ['search', 'rank'], keys: ['pet'], noKeys: ['areas'], place: null, refs: [0], exclude: ['Gò Vấp'],
+    values: { bedrooms: 2 } }, nlu, { bedrooms: 3 })).toEqual([
+    'nhãn search, cần compare', 'thiếu việc distance', 'thừa việc search', 'thừa việc rank', 'thiếu tiêu chí pet', 'thừa tiêu chí areas',
+    'thừa địa điểm "thủ đức"', 'thiếu căn thứ 1', 'thiếu quận bị loại Gò Vấp', 'bedrooms = 3, cần 2',
+  ]);
+  expect(grade({ place: 'landmark 81' }, out())).toEqual(['thiếu địa điểm "landmark 81"']);
+  expect(grade({ exclude: [] }, out({ exclude_areas: ['Quận 7'] }))).toEqual(['thừa quận bị loại Quận 7']);
+});
+test('values are only graded when the caller has them (the final reading)', () => {
+  expect(grade({ values: { bedrooms: 2 } }, out())).toEqual([]);
+  expect(grade({ values: { bedrooms: 2 } }, out(), {})).toEqual(['bedrooms = undefined, cần 2']);
+});
+
+test('the case set is usable: unique ids, every label measured on seen and unseen sentences, every case expects something', () => {
+  expect(new Set(CASES.map((c) => c.id)).size).toBe(CASES.length);
+  for (const label of new Set(CASES.map((c) => c.label))) {
+    for (const set of ['dev', 'new'] as const) expect(CASES.some((c) => c.label === label && c.set === set), `${label}/${set}`).toBe(true);
+  }
+  for (const c of CASES) expect(Object.keys(c.want).length, c.id).toBeGreaterThan(0);
+});
+test('no case is a message the app answers without the model', () => {
+  const ids = Array.from({ length: 5 }, (_, i) => `X${i}`);
+  for (const c of CASES) {
+    expect(fastPath(c.text, { lastResults: ids.slice(0, c.ctx?.list ?? 0) }), c.id).toBeNull();
+    expect(detectFinancial(c.text), c.id).toBeNull();
+  }
+});
