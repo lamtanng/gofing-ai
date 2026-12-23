@@ -392,7 +392,7 @@ Tổng: tối đa 2 lần gọi model (S1, S8) và thêm tối đa 1 lần retry
 | L1 | Fast-path bằng rule (nút bấm, "căn thứ N", "có căn mới", sửa 1 tiêu chí) | 40–60% số lượt = 0 token | Rule bỏ sót cách nói lạ | Rule chỉ nhận khi khớp chặt, còn lại chuyển cho nlu |
 | L2 | Search Brief tóm tắt (~120 token) thay cho toàn bộ lịch sử | Từ lượt thứ 5 trở đi: −70–85% input của nlu | Mất sắc thái hội thoại | Gửi kèm 2 tin gần nhất đã che PII |
 | L3 | Tìm, lọc, xếp hạng, khoảng cách, slot bằng code | 0 token cho khoảng 80% việc của nhiệm vụ mẫu | — | Có test |
-| L4 | Gửi model thẻ rút gọn (`id, area, price_tr, br, m2, km, stale, pet`, ~35 token/tin) thay vì tin đầy đủ (~250 token) và chỉ top 3 | −85–95% input của composer | Không có mô tả | Đặc điểm trích bằng từ khoá vào trường `feat` |
+| L4 | Gửi model thẻ rút gọn (`id, area, price, br, m2, km, stale, pet`, ~35 token/tin; `price` là chuỗi kèm đơn vị như "10,2 triệu" để model không đoán sai đơn vị) thay vì tin đầy đủ (~250 token) và chỉ top 3 | −85–95% input của composer | Không có mô tả | Đặc điểm trích bằng từ khoá vào trường `feat` |
 | L5 | Template cho lượt thường (cách B) | Khoảng −50% số lần gọi | Văn khô | Composer cho phần cần văn |
 | L6 | Gộp so sánh và tin nhắn chủ nhà vào 1 lần gọi composer | −1 lần gọi (~400 token) | Output dài hơn | `max_tokens` 450 |
 | L7 | Output JSON ngắn, khoá ngắn, `max_tokens` chặt (nlu 200) | −40–60% output | Có thể bị cắt cụt | Không parse được → retry 1 lần với `max_tokens` ×1.5 |
@@ -514,7 +514,7 @@ Tổng: tối đa 2 lần gọi model (S1, S8) và thêm tối đa 1 lần retry
 NluOutput = {
   intent: 'search'|'refine'|'compare'|'select'|'book'|'draft_message'|'new_listings'
         | 'ask_listing_info'|'edit_brief'|'smalltalk'|'unknown',
-  goals: string[],            // 'type[:arg]': search | rank:N | distance:landmark | book:best|ref:N|id:Lxxx | draft_message:<target>
+  goals: string[],            // 'type[:arg]': search | rank:N | distance:landmark | book:best|ref|ref:N|id:Lxxx | draft_message:<target> (code đối chiếu target với câu gốc)
   patch: { key: BriefKey, raw: string, value?: number | string[], mode: 'explicit'|'inferred' }[],  // cụm gốc; value: xem ghi chú dưới
   refs:  { raw: string, index?: number }[],
   places_raw: string[],        // "quận 1" → code map sang places hoặc báo no_data
@@ -528,7 +528,7 @@ NluOutput = {
 
 ### 17.2 Schema của composer
 - Input là thẻ rút gọn, không có `title`, `description` hay SĐT:
-  `{"top":[{"id","area","price_tr","br","m2","km","stale","pet","feat":[]}],"best":"Lxxx","owner_name":"Anh Minh","ask":["giá hiện tại","còn trống","phí"]}`
+  `{"top":[{"id","area","price","br","m2","km","stale","pet","feat":[]}],"best":"Lxxx","owner_name":"Anh Minh","ask":["giá hiện tại","còn trống","phí"],"facts":{"cheapest","largest","nearest"}}`
 - Output: `{ compare: string ≤600 ký tự, message: string ≤400 ký tự }`.
 - `message` **bắt buộc chứa placeholder `{{slot}}`**. Code tự thay bằng khung giờ trên thẻ đặt lịch, nên khi user đổi giờ, tin nhắn cập nhật theo mà không phải gọi lại model.
 - `owner_name` và mọi chuỗi lấy từ tin đăng được cắt tối đa 40 ký tự và bỏ ký tự điều khiển, đặt trong khối `data`.
