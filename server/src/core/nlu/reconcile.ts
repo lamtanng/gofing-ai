@@ -22,6 +22,8 @@ const BOOK_WORDS = /\b(?:dat lich|dat hen|hen xem|lich xem|xem nha|xem can|coi n
 const ASKS_BOOKING = /\b(?:dat lich|dat hen|hen xem|book)\b/;
 /** "huỷ đặt lịch", "đừng đặt lịch", "đã đặt lịch căn nào": about a booking, not a request for one. */
 const NOT_A_REQUEST = /\b(?:huy|bo|dung|khoan|chua|khong|da)\s+(?:\w+\s+)?(?:dat lich|dat hen|hen xem|book)\b/;
+/** Criteria whose words carry the value itself (a pet or a place may be only a hint of a wish). */
+const SAID_OUTRIGHT = new Set(['budget_max_vnd', 'budget_min_vnd', 'areas', 'bedrooms', 'size_min_m2']);
 const firmDate = (raw: string) => { const d = resolveDateTime(raw, EPOCH); return !!d?.date && !d.vague; };
 
 /** "chọn 3 căn", "top 3": how many listings the message itself asks for. */
@@ -67,6 +69,11 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   }
   const hour = code.patch.find((p) => p.key === 'viewing_time');
   if (aboutViewing && hour && !patch.some((p) => p.key === 'viewing_time')) patch = [...patch, { key: 'viewing_time', raw: hour.raw, mode: 'explicit' }];
+
+  // The user's own words with a value in them are a statement, not a guess, even if the model called them inferred.
+  // "2 người lớn và 1 bé" stays inferred: the room count is concluded from it.
+  const saysValue = (key: string, raw: string) => !!raw && f.includes(raw) && (key !== 'bedrooms' || /phong|pn|studio/.test(raw));
+  patch = patch.map((p) => (p.mode === 'inferred' && SAID_OUTRIGHT.has(p.key) && saysValue(p.key, fold(p.raw)) ? { ...p, mode: 'explicit' as const } : p));
 
   // A place must be one the message names after "tới/gần/cách…", or a known one.
   const said = code.places_raw.map(fold);

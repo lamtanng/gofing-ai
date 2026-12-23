@@ -42,6 +42,15 @@ test('"cuối tuần" stays a question, and a stated hour is added', () => {
   expect(item(r, 'viewing_date')).toBeUndefined(); expect(r.nlu.vague).toHaveLength(1);
   expect(item(rec('đặt lịch căn 1 10h sáng thứ 7', { intent: 'book' }), 'viewing_time')).toMatchObject({ raw: '10h sáng', mode: 'explicit' });
 });
+test('a value the user states in their own words is explicit, even when the model called it inferred', () => {
+  const inferred = (key: any, raw: string) => ({ patch: [{ key, raw, mode: 'inferred' as const }] });
+  expect(item(rec('giá 13 triệu cũng được', inferred('budget_max_vnd', '13 triệu')), 'budget_max_vnd')?.mode).toBe('explicit');
+  expect(item(rec('hay ở Gò Vấp', inferred('areas', 'Gò Vấp')), 'areas')?.mode).toBe('explicit');
+  expect(item(rec('3 phòng ngủ cũng ổn', inferred('bedrooms', '3 phòng ngủ')), 'bedrooms')?.mode).toBe('explicit');
+  // not the user's words, or only a conclusion from them
+  expect(item(rec('đắt quá', inferred('budget_max_vnd', '10 triệu')), 'budget_max_vnd')?.mode).toBe('inferred');
+  expect(item(rec('nhà có 2 người lớn và 1 bé', inferred('bedrooms', '2 người lớn và 1 bé')), 'bedrooms')?.mode).toBe('inferred');
+});
 test('a shortlist size is kept only when the message states it', () => {
   expect(rec('thôi lấy Bình Thạnh đi', { goals: ['search', 'rank:1'] }).nlu.goals).toEqual(['search']);
   expect(rec('chọn 3 căn tốt nhất', { goals: ['search', 'rank:3'] }).nlu.goals).toEqual(['search', 'rank:3']);
