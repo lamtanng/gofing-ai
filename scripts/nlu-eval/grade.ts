@@ -20,6 +20,8 @@ export type Want = {
   refs?: number[];
   /** ways of pointing at a listing that must be there (see REF_WAYS) */
   by?: NonNullable<NluOutput['refs'][number]['by']>[];
+  /** the topic a question about a listing must be given (see INFO_TOPICS) */
+  topic?: NonNullable<NluOutput['topic']>;
   /** no reference may carry a position: "căn này" with a number next to it makes the app act on another listing */
   noIndex?: boolean;
   /** districts ruled out, by their normalized names: exactly these */
@@ -59,6 +61,7 @@ export function grade(want: Want, nlu: NluOutput, values?: Record<string, unknow
   for (const i of want.refs ?? []) if (!nlu.refs.some((r) => r.index === i || owns(r, i))) miss.push(`thiếu căn thứ ${i + 1}`);
   for (const way of want.by ?? []) if (!nlu.refs.some((r) => r.by === way)) miss.push(`thiếu cách chỉ căn ${way}`);
   if (want.noIndex) for (const r of nlu.refs) if (r.index !== undefined) miss.push(`thừa số thứ tự căn (căn thứ ${r.index + 1})`);
+  if (want.topic && nlu.topic !== want.topic) miss.push(nlu.topic ? `chủ đề ${nlu.topic}, cần ${want.topic}` : `thiếu chủ đề ${want.topic}`);
   if (want.exclude) {
     const got = new Set((nlu.exclude_areas ?? []).map((a) => normalizeArea(a) ?? a));
     for (const a of want.exclude) if (!got.has(a)) miss.push(`thiếu quận bị loại ${a}`);

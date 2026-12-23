@@ -87,3 +87,12 @@ test('the readings the real model got wrong on 24/12 are measured: cancelling, a
   expect(of('search').filter((c) => c.ctx?.list && c.want.intent?.includes('search') && !c.want.intent.includes('new_listings')).length).toBeGreaterThanOrEqual(2);
   expect(of('pet').filter((c) => c.ctx?.focus && c.want.keys?.includes('pet')).length).toBeGreaterThanOrEqual(2);
 });
+test('the topic of a listing question is graded, and measured: asking for the number, the rent, and how to book', () => {
+  expect(grade({ topic: 'contact' }, out({ intent: 'ask_listing_info', topic: 'contact' }))).toEqual([]);
+  expect(grade({ topic: 'contact' }, out({ intent: 'ask_listing_info' }))).toEqual(['thiếu chủ đề contact']);
+  expect(grade({ topic: 'contact' }, out({ intent: 'ask_listing_info', topic: 'price' }))).toEqual(['chủ đề price, cần contact']);
+  expect(CASES.filter((c) => c.want.topic === 'contact').length).toBeGreaterThanOrEqual(3);
+  expect(CASES.some((c) => c.want.topic === 'contact' && c.set === 'new')).toBe(true);
+  expect(CASES.some((c) => c.want.topic === 'price')).toBe(true);
+  expect(CASES.filter((c) => /(làm sao|cách|thế nào).*đặt lịch|đặt lịch.*(sao|thế nào)/.test(c.text) && c.want.intent?.includes('book')).length).toBeGreaterThanOrEqual(2);
+});
