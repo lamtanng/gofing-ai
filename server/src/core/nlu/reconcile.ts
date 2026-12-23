@@ -24,6 +24,8 @@ const ASKS_BOOKING = /\b(?:dat lich|dat hen|hen xem|book)\b/;
 const NOT_A_REQUEST = /\b(?:huy|bo|dung|khoan|chua|khong|da)\s+(?:\w+\s+)?(?:dat lich|dat hen|hen xem|book)\b/;
 /** Criteria whose words carry the value itself (a pet or a place may be only a hint of a wish). */
 const SAID_OUTRIGHT = new Set(['budget_max_vnd', 'budget_min_vnd', 'areas', 'bedrooms', 'size_min_m2']);
+/** "gần nhất", "xa hơn", "bao xa": how the question is asked, not where. */
+const NOT_A_PLACE = /^(?:(?:gan|xa|nhat|hon|bao|nhieu|lau|khoang|cach|quang|duong)\s*)+$/;
 const firmDate = (raw: string) => { const d = resolveDateTime(raw, EPOCH); return !!d?.date && !d.vague; };
 
 /** "chọn 3 căn", "top 3": how many listings the message itself asks for. */
@@ -35,7 +37,7 @@ function statedCount(f: string): number | null {
 /**
  * Check the model's reading against the message itself. What the words state outright — which listing ("căn 1", an id),
  * which day, how many, which districts are ruled out — is read by code and wins; what the message does not say (a
- * shortlist size, a place) is dropped. The model stays in charge of everything the rules cannot read.
+ * shortlist size, a place that is neither in the message nor in the data) is dropped. The model stays in charge of everything the rules cannot read.
  */
 export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): { nlu: NluOutput; named?: string } {
   const f = fold(text);
@@ -75,9 +77,15 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   const saysValue = (key: string, raw: string) => !!raw && f.includes(raw) && (key !== 'bedrooms' || /phong|pn|studio/.test(raw));
   patch = patch.map((p) => (p.mode === 'inferred' && SAID_OUTRIGHT.has(p.key) && saysValue(p.key, fold(p.raw)) ? { ...p, mode: 'explicit' as const } : p));
 
-  // A place must be one the message names after "tới/gần/cách…", or a known one.
-  const said = code.places_raw.map(fold);
-  const isPlace = (raw: string) => 'place_id' in resolvePlace(raw, ctx.places) || said.some((s) => s.includes(fold(raw)) || fold(raw).includes(s));
+  // Which words are a place is the model's reading. Code only checks facts: the words are in the message (or name a
+  // place we have data for), say more than "gần nhất", and are not the district the same message asks to live in.
+  const home = new Set(patch.filter((p) => p.key === 'areas').flatMap((p) => findAreasInText(p.raw)));
+  const isPlace = (raw: string) => {
+    const r = fold(raw).trim();
+    const area = normalizeArea(raw);
+    if (!r || NOT_A_PLACE.test(r) || (area && home.has(area))) return false;
+    return 'place_id' in resolvePlace(raw, ctx.places) || f.includes(r);
+  };
   patch = patch.filter((p) => p.key !== 'landmark' || isPlace(p.raw));
 
   const inText = findAreasInText(text);
