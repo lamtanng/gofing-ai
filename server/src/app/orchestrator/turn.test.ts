@@ -192,3 +192,41 @@ test('keeping the old values resumes with the confirmed brief', async () => {
   expect(listingsOf(r.blocks).every((l: any) => ['Bình Thạnh', 'Phú Nhuận'].includes(l.area))).toBe(true);
   expect(briefRepo.load('R1').areas!.pending_conflict).toBeUndefined();
 });
+
+// ---- final review: single-step follow-ups and the financial gate ----
+test('deposit / price offer: blocked notice with the unlock checklist, audited, 0 model calls, brief untouched', async () => {
+  await o.handleTurn({ text: SAMPLE }); const before = tel.calls().length;
+  for (const text of ['đặt cọc căn 1 giúp mình', 'trả giá căn 1 xuống 8 triệu']) {
+    const r = await o.handleTurn({ text });
+    const notice = r.blocks.filter((b) => b.type === 'notice').map((b: any) => b.text).join(' ');
+    expect(notice).toMatch(/tài chính/); expect(notice).toMatch(/24 giờ/);
+    expect(cardsOf(r.blocks)).toEqual([]); expect(questionOf(r.blocks)).toBeUndefined();
+  }
+  expect(tel.calls().length).toBe(before);
+  expect(briefRepo.load('R1').budget_max_vnd).toMatchObject({ value: 12_000_000 }); expect(briefRepo.load('R1').budget_max_vnd!.pending_conflict).toBeUndefined();
+  expect((db.prepare(`SELECT COUNT(*) n FROM audit_log WHERE event = 'reject' AND action IN ('deposit','price_offer')`).get() as any).n).toBe(2);
+});
+test('"soạn tin nhắn cho chủ nhà căn thứ 2" drafts a message card for #2 without a slot, no model call', async () => {
+  const second = listingsOf((await o.handleTurn({ text: SAMPLE })).blocks)[1].id;
+  const before = tel.calls().filter((c) => c.agent !== 'nlu').length;
+  const r = await o.handleTurn({ text: 'soạn tin nhắn cho chủ nhà căn thứ 2' });
+  const cards = cardsOf(r.blocks);
+  expect(cards.map((c: any) => [c.action, c.params.listing_id])).toEqual([['send_message', second]]);
+  expect(cards[0].params.text).not.toContain('{{slot}}'); expect(questionOf(r.blocks)).toBeUndefined();
+  expect(tel.calls().filter((c) => c.agent !== 'nlu').length).toBe(before);
+});
+test('"so sánh căn 1 và căn 2" compares exactly those two', async () => {
+  const ids = listingsOf((await o.handleTurn({ text: SAMPLE })).blocks).map((l: any) => l.id);
+  const r = await o.handleTurn({ text: 'so sánh căn 1 và căn 2' });
+  const cmp = r.blocks.find((b) => b.type === 'comparison') as any;
+  expect(cmp.table.map((x: any) => x.id)).toEqual(ids.slice(0, 2)); expect(questionOf(r.blocks)).toBeUndefined();
+});
+test('vague intent options do what they say (compare / draft message)', async () => {
+  await o.handleTurn({ text: SAMPLE });
+  const q = questionOf((await o.handleTurn({ text: 'ok' })).blocks); expect(q.id).toMatch(/^vague_intent/);
+  const r1 = await o.handleTurn({ quick_reply: { question_id: q.id, value: 'compare' } });
+  expect(r1.blocks.some((b) => b.type === 'comparison')).toBe(true);
+  const q2 = questionOf((await o.handleTurn({ text: 'ok' })).blocks);
+  const r2 = await o.handleTurn({ quick_reply: { question_id: q2.id, value: 'draft_message' } });
+  expect(cardsOf(r2.blocks).map((c: any) => c.action)).toEqual(['send_message']);
+});

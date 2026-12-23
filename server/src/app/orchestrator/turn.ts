@@ -10,7 +10,7 @@ import { briefSummary } from '../../core/brief/summary';
 import { detectAmbiguities, REQUIRED_FOR_SEARCH } from '../../core/clarify/detect';
 import { pickQuestion, type OptionSource, type Question } from '../../core/clarify/pick';
 import { normalizeArea } from '../../core/geo/area';
-import { fastPath } from '../../core/nlu/fastpath';
+import { detectFinancial, fastPath } from '../../core/nlu/fastpath';
 import { normalizePatch, type Vague } from '../../core/nlu/normalizePatch';
 import { buildPlan } from '../../core/planner/build';
 import { validatePlan } from '../../core/planner/validate';
@@ -159,7 +159,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     return v.labels.pet_unknown && pet && pet !== 'none' ? [COPY.ask_availability, COPY.ask_pet] : [COPY.ask_availability];
   }
 
-  async function compose(t: Turn, top: ListingView[], best: ListingView, pressure: Pressure, subtask_id: string, slot: boolean) {
+  async function compose(t: Turn, top: ListingView[], best: ListingView, pressure: Pressure, subtask_id: string | undefined, slot: boolean) {
     const input = { top: top.map(toComposerCard), best: best.id, owner_name: best.contact.name, ask: askItems(t, best), ...(!slot && { slot: false }) };
     if (pressure === 'exhausted') return { output: templateComposer(input), source: 'template' as const, call_ids: [] as string[], degraded: true };
     const r = await runComposer(llm, input, { compact: pressure === 'compact', subtask_id });
@@ -209,6 +209,36 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const s = search(t);
     const vs = showResults(t, s, n);
     t.out.text = vs.length ? fill(COPY.result_found, { n: s.ranked.length }) : COPY.result_none;
+  }
+
+  /** A message card alone (no booking): template text without a time, 0 tokens. */
+  function draftFlow(t: Turn, id: string | undefined) {
+    const l = id ? d.svc.byId(id) : undefined;
+    if (!l) { t.out.text = COPY.select_missing; return; }
+    for (const c of d.gate.listPending()) d.gate.cancel(c.id);
+    const v = d.svc.toView(l, t.viewer);
+    const msg = templateComposer({ top: [toComposerCard(v)], best: l.id, owner_name: v.contact.name, ask: askItems(t, v), slot: false }).message;
+    const card = d.tools['gate.createConfirmation'].run({ action: 'send_message', params: { listing_id: l.id, text_template: scrubPii(msg).text.slice(0, 1000), text: '' } }) as ConfirmationCard;
+    t.out.cards.push(card); t.cardCreated = true; t.focus = l.id;
+    t.out.text = fill(COPY.draft_ready, { id: l.id });
+  }
+
+  /** Compare listings already shown (the referenced ones, or all last results) with the composer. */
+  async function compareFlow(t: Turn, indexes: number[]) {
+    const ids = (indexes.length >= 2 ? indexes.map((i) => t.session.last_results[i]) : t.session.last_results).filter((x): x is string => !!x);
+    if (ids.length < 2) { searchFlow(t); return; }
+    const s = search(t);
+    const byId = new Map(views(t, s, s.ranked.filter((r) => ids.includes(r.listing.id))).map((v) => [v.id, v]));
+    const vs = ids.map((id) => byId.get(id) ?? (d.svc.byId(id) && d.svc.toView(d.svc.byId(id)!, t.viewer))).filter((v): v is ListingView => !!v);
+    const r = await compose(t, vs, vs[0], 'ok', undefined, false);
+    t.out.comparison = { text: r.output.compare, table: vs.map((v) => ({ id: v.id, price_vnd: v.price_vnd, ...(v.distance && { km: v.distance.km }) })) };
+  }
+
+  /** Deposit / price offer: financial_legal, always blocked (spec §5.3). The gate records the rejection. */
+  function financialFlow(t: Turn, kind: 'deposit' | 'price_offer') {
+    try { d.gate.create(kind, { listing_id: t.session.focus_listing_id ?? t.session.last_results[0] ?? null }); } catch { /* blocked by design */ }
+    t.out.text = COPY.financial_text;
+    t.out.notices.push({ level: 'warn', text: COPY.financial_blocked });
   }
 
   function selectFlow(t: Turn, index: number) {
@@ -311,7 +341,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
   }
 
   // ---------- quick replies ----------
-  function answerQuestion(t: Turn, q: Question, value: string): 'book' | 'search' | 'none' {
+  function answerQuestion(t: Turn, q: Question, value: string): 'book' | 'search' | 'none' | 'compare' {
     if (value.startsWith('book|')) {
       const [, id, slot] = value.split('|');
       bookListing(t, id, slot, t.session.last_results);
@@ -325,6 +355,13 @@ export function createOrchestrator(d: OrchestratorDeps) {
     }
     if (q.kind === 'stale_criterion' && key) {
       t.brief = value === 'remove' ? removeCriterion(t.brief, key) : confirmCriterion(t.brief, key, t.now);
+      return 'search';
+    }
+    if (q.kind === 'vague_intent' && t.session.last_results.length) {
+      const target = t.session.focus_listing_id ?? t.session.last_results[0];
+      if (value === 'compare') return 'compare';
+      if (value === 'draft_message') { draftFlow(t, target); return 'none'; }
+      if (value === 'book') { bookListing(t, target, null, t.session.last_results); return 'book'; }
       return 'search';
     }
     if (q.kind === 'unclear_reference') {
@@ -375,7 +412,9 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
       searchFlow(t, n);
       if (missingForSearch) t.out.text = `${t.out.text} ${COPY.result_missing}`;
-    } else if (refIdx !== undefined && (g.has('book') || nlu.intent === 'select' || nlu.intent === 'book')) selectFlow(t, refIdx);
+    } else if (g.has('compare') && session.last_results.length >= 2) await compareFlow(t, nlu.refs.map((r) => r.index ?? -1));
+    else if (g.has('draft_message') && session.last_results.length) draftFlow(t, session.last_results[refIdx ?? -1] ?? session.focus_listing_id ?? session.last_results[0]);
+    else if (refIdx !== undefined && (g.has('book') || nlu.intent === 'select' || nlu.intent === 'book')) selectFlow(t, refIdx);
     else if (nlu.intent === 'new_listings') newListingsFlow(t);
     else if (!t.unresolvedRefs.length) t.intentUnknown = true;
   }
@@ -402,8 +441,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     let nlu: NluOutput | null = null;
     let nluIds: string[] = [];
     if (!quick && text) {
-      const fp = fastPath(text, { lastResults: session.last_results, ...(pending && { pendingQuestion: pending }) });
-      if (fp?.kind === 'answer') quick = { question_id: fp.question_id, value: fp.value };
+      const fin = detectFinancial(text);
+      const fp = fin ? null : fastPath(text, { lastResults: session.last_results, ...(pending && { pendingQuestion: pending }) });
+      if (fin) financialFlow(t, fin);
+      else if (fp?.kind === 'answer') quick = { question_id: fp.question_id, value: fp.value };
       else if (fp?.kind === 'select') selectFlow(t, fp.index);
       else if (fp?.kind === 'new_listings') newListingsFlow(t);
       else if (fp?.kind === 'patch') nlu = { intent: 'edit_brief', goals: ['search'], patch: fp.items.map((i) => ({ ...i, mode: 'explicit' as const })), refs: [], places_raw: [], vague: [] };
@@ -421,6 +462,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
         if (BRIEF_KEYS.some((k) => t.brief[k]?.pending_conflict)) { t.resume = resume; t.out.text = COPY.conflict_hold; }
         else await runGoals(t, { intent: 'search', goals: resume, patch: [], refs: [], places_raw: [], vague: [] }, [], true);
       } else if (next === 'search') searchFlow(t);
+      else if (next === 'compare') await compareFlow(t, []);
     } else if (nlu) {
       const norm = normalizePatch(nlu, now, d.svc.places());
       const applied = applyPatch(t.brief, norm.items, now);

@@ -59,7 +59,7 @@ export function templateComposer(i: ComposerInput): ComposerOutput {
 }
 
 export async function runComposer(
-  llm: LlmLike, i: ComposerInput, opts: { compact: boolean; subtask_id: string },
+  llm: LlmLike, i: ComposerInput, opts: { compact: boolean; subtask_id?: string },
 ): Promise<{ output: ComposerOutput; source: 'model' | 'template'; call_ids: string[] }> {
   const input: ComposerInput = { ...i, owner_name: sanitizeField(i.owner_name), top: i.top.map((c) => ({ ...c, area: sanitizeField(c.area) })) };
   const base = opts.compact ? MAX_TOKENS.composerCompact : MAX_TOKENS.composer;
