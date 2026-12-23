@@ -1,0 +1,220 @@
+# GoFind AI Assistant — Các quyết định
+
+Ghi lại các lựa chọn chính, phương án đã cân nhắc, lý do, và cái giá phải trả. Kiến trúc chi tiết ở [ARCHITECTURE.md](ARCHITECTURE.md). Nguồn: `_specs/01-requirements-analysis.md`, `_specs/02-clarifications-btc.md`, `_specs/05-tech-decisions.md`, `_specs/06-design.md` (§2, §18) và các handover `_specs/handover/task-*.md`.
+
+**Mục lục**
+
+1. [Stack và những thứ cố ý không dùng](#1-stack-và-những-thứ-cố-ý-không-dùng)
+2. [Kiến trúc agent và cách gọi model](#2-kiến-trúc-agent-và-cách-gọi-model)
+3. [Giả định nghiệp vụ](#3-giả-định-nghiệp-vụ)
+4. [Tham số đã chốt](#4-tham-số-đã-chốt)
+5. [Ruling khi triển khai (lệch so với plan)](#5-ruling-khi-triển-khai-lệch-so-với-plan)
+6. [Chỗ thiết kế, plan và code chưa khớp](#6-chỗ-thiết-kế-plan-và-code-chưa-khớp)
+7. [Hạn chế đã biết](#7-hạn-chế-đã-biết)
+8. [Phần còn thiếu, theo thứ tự ưu tiên](#8-phần-còn-thiếu-theo-thứ-tự-ưu-tiên)
+9. [Cách đã dùng AI](#9-cách-đã-dùng-ai)
+
+---
+
+## 1. Stack và những thứ cố ý không dùng
+
+### 1.1 Stack đã chọn
+
+| Lớp | Lựa chọn | Lý do |
+|---|---|---|
+| Runtime | Node 26, TypeScript strict, npm workspaces `shared/`, `server/`, `web/` | Một ngôn ngữ cho cả server, web và hợp đồng dữ liệu; `shared/src/contracts` dùng chung thật sự, không phải sao chép kiểu |
+| Backend | Fastify 5, zod 3, `fetch` thuần cho LLM | Nhẹ, `inject()` để test API không cần mở cổng; zod validate mọi output của model |
+| DB | `node:sqlite` (có sẵn trong Node) | Không cần build native (`better-sqlite3` dễ hỏng khi build Docker); một file DB trên volume |
+| Frontend | React 19 + Vite + Tailwind 4 + TanStack Query, không router | Build nhanh, Fastify phục vụ bản build tĩnh trong cùng container |
+| Test | Vitest (+ jsdom cho web) | Một runner cho cả ba workspace |
+| Đóng gói | Dockerfile multi-stage, compose 1 service, cổng 8080 | Giám khảo chỉ cần Docker; một container ít điểm hỏng |
+
+**Các hướng đã cân nhắc** (design §2):
+
+| Hướng | Đánh đổi | Kết quả |
+|---|---|---|
+| **A. Fastify + React/Vite + SQLite, 1 container** | Ít điểm hỏng, build nhanh; phải tự nối frontend với API | **Chọn** |
+| B. Next.js fullstack | Một codebase, nhưng build Docker chậm và dễ vướng ranh giới server/client khi phải giữ key chỉ ở RAM backend | Loại |
+| C. Python FastAPI + React | Hai ngôn ngữ trong 8 giờ, thêm một service | Loại |
+
+### 1.2 Cố ý không dùng
+
+| Không dùng | Vì sao |
+|---|---|
+| Python | Thêm ngôn ngữ thứ hai và một service; mọi việc đều làm được bằng TS |
+| LangChain hoặc SDK của provider | Đề yêu cầu chạy với mọi provider OpenAI-compatible và đo **mọi** lần gọi. Một hàm `llm.call()` gọi `fetch` thuần dễ kiểm soát hơn: biết chắc request đi đâu, ghi log ở mọi nhánh, không có retry hay telemetry ẩn |
+| ORM | 15 bảng đơn giản; SQL viết tay trong repo, mỗi bảng một repo sở hữu. ORM thêm lớp phụ thuộc mà không giảm rủi ro |
+| Redis | Cache chỉ cần `Map` trong RAM (prototype một tiến trình) |
+| Next.js | Xem hướng B ở trên |
+| Streaming | Không bắt buộc; nhiều provider không trả `usage` khi stream, mà đo token là cổng loại |
+| Function calling / tools API | Schema tools tốn token mỗi lần gọi và không phải provider nào cũng hỗ trợ giống nhau. Dùng `response_format: {type: "json_object"}` khi provider nhận; bị từ chối thì gọi lại không có nó (có `retry_of`) và bóc JSON từ text (`extractJson`) |
+
+---
+
+## 2. Kiến trúc agent và cách gọi model
+
+| Quyết định | Phương án khác | Lý do | Giá phải trả |
+|---|---|---|---|
+| **Một orchestrator viết bằng code + công cụ xác định + 2 module model (`nlu`, `composer`)** | Multi-agent (planner/searcher/scheduler/writer, mỗi agent gọi model) | Rẻ, kiểm soát được; đề trừ điểm khi spawn nhiều agent cho việc đơn giản. Lõi an toàn nằm hết trong code | Kém linh hoạt với yêu cầu lạ ngoài template |
+| **Soạn trả lời theo cách B (hybrid)**: template cho lượt thường, model chỉ cho đoạn so sánh và tin nhắn chủ nhà (gộp 1 lần gọi) | A. Model viết mọi câu trả lời (~4–5 lần gọi cho nhiệm vụ mẫu) | ~2 lần gọi cho nhiệm vụ mẫu; câu chữ cố định nằm ở `server/src/core/reply/copy.ts`, test được (tối đa 1 dấu `?`, không có "trong ngân sách") | Văn của lượt thường hơi khô |
+| **Fast path bằng rule, khớp chặt** (nút bấm, "căn thứ N", "có căn mới?", sửa đúng 1 tiêu chí); câu tự do luôn gọi nlu | Rule hiểu rộng hơn để tiết kiệm thêm token | Rule bắt sai nguy hiểm hơn tốn thêm 1 lần gọi; câu ghép trả null để nlu xử lý | Bỏ sót vài cách nói ngắn lạ |
+| **Rule parser đủ để chạy nhiệm vụ mẫu ở mock mode** | Mock trả JSON cố định | Giám khảo chạy được ngay khi chưa nhập key; rule parser cũng là fallback khi nlu lỗi | Phải bảo trì hai đường hiểu câu cùng schema |
+| **Plan sinh từ template DAG trong code** (0 token) | Model planner sinh plan mỗi lượt | Ổn định, rẻ, không hard-code: DAG thay đổi theo `goals[]` và Brief. `validatePlan` sẵn sàng kiểm tra plan do model đề xuất nếu sau này thêm fallback | Ý định ngoài template chưa có plan (model planner fallback chưa làm) |
+| **Model chỉ trích cụm gốc**; tiền, ngày, khu vực, mốc do code tính (`normalizePatch`) | Cho model trả số/ngày đã quy đổi | Model nhỏ hay tính sai ngày; code tính theo clock của giám khảo, test được | Prompt phải nhấn mạnh "không tự quy đổi" |
+| **Gọi model từ backend**, key chỉ ở RAM backend | Gọi từ trình duyệt (đề cho phép giữ key trong tab) | Tránh lỗi CORS với Ollama/gateway; che SĐT và đo token tập trung một chỗ | Restart server là mất key (chấp nhận được) |
+| **Không tự sửa base URL** (`localhost` → `host.docker.internal`) | Tự đổi để "chạy được" | Đề yêu cầu key chỉ gửi tới URL user nhập. Chỉ gợi ý trong màn Cài đặt; compose có `extra_hosts: host.docker.internal:host-gateway` | Giám khảo phải tự nhập đúng URL |
+
+---
+
+## 3. Giả định nghiệp vụ
+
+| # | Câu hỏi | Trạng thái | Quyết định |
+|---|---|---|---|
+| Q1 | "Thứ 7 này" khi hôm nay là T7 hoặc CN | Chốt nội bộ | Hôm nay là T7 → hôm nay (kèm `alt_date` là T7 tuần sau, dùng khi hôm nay hết slot); hôm nay CN → T7 kế tiếp. "Thứ X này" đã qua trong tuần → tuần sau. Luôn nêu ngày đã hiểu thành giả định sửa được (ví dụ "Thứ 7, 19/12/2026") |
+| Q2 | Tin trùng | **BTC đã trả lời** | Gộp thành một tin đại diện (bản cập nhật gần nhất) kèm `merged_ids` và khoảng giá/lịch sử giá. **Chỉ tự gộp khi độ tin cậy cao**; giống một phần → nhãn "có thể trùng", không gộp. Có test bắt buộc chống gộp nhầm (cùng chung cư, cùng môi giới, khác tầng/mã căn). SĐT đối chiếu chỉ xử lý nội bộ dạng băm HMAC |
+| Q3 | Tin giá cũ (`price_updated_at` > 30 ngày) | **BTC đã trả lời** | Vẫn hiện, nhãn "Giá có thể đã thay đổi", phạt −0.15 khi xếp hạng. Khi so ngân sách là **chưa xác nhận** (`budget_status = unconfirmed`), không bao giờ ghi "trong ngân sách". Lọt shortlist → tin nháp hỏi giá hiện tại, tình trạng còn trống, phí liên quan; gửi vẫn qua thẻ xác nhận. Trước đặt cọc/đề nghị giá bắt buộc xác nhận lại giá |
+| Q4 | Vai owner là owner nào | Chốt nội bộ | Chọn vai owner phải nhập kèm `owner_id`. Chỉ tin có `contact.owner_id` khớp mới hiện số đầy đủ (cả trong `title`, `address_hint`, `description`); mọi tin khác vẫn che. Kiểm tra tại `listingService.toView()` |
+| Q5 | `pet_policy: unknown` | Giả định | Không tính là khớp. Chỉ bổ sung khi có ít hơn 3 kết quả, kèm nhãn "Chưa rõ chính sách thú cưng — nên hỏi chủ nhà", phạt −0.20 khi xếp hạng, và tự thêm câu hỏi vào tin nháp |
+
+**Giả định khác:**
+
+- **Danh tính user:** không đăng nhập. Mỗi vai có một user demo cố định; Brief gắn với user đó. "Phiên mới" chỉ xoá ngữ cảnh hội thoại, Brief giữ nguyên.
+- **Vai guest** được đặt lịch và gửi tin, vẫn qua thẻ xác nhận như renter. Đề chỉ yêu cầu phân quyền theo vai cho việc che SĐT.
+- **Owner vẫn chat như renter**, chỉ khác ở quyền xem số của tin mình.
+- **"Căn mới":** `posted_at > last_search_at` hoặc không thuộc `seen_ids`.
+- **Quãng đường:** haversine × 1.3, ghi "≈ X km (ước tính)", kèm thời gian xe máy ở 20 km/h. Mốc không có trong `places` → báo chưa có dữ liệu, không đoán.
+- **Ngân sách "tối đa"** là trần cứng. Tin vượt ≤ 5% chỉ được gợi ý khi không còn kết quả nào, có nhãn.
+- **Clock:** giờ hiện tại là giờ giám khảo đặt cộng thời gian thực đã trôi; mọi ngày giờ theo `+07:00`. Module lõi không gọi `Date.now()`, nhận `now` qua tham số. TTL token xác nhận tính theo giờ thực.
+- **Slot xem nhà:** chỉ slot có trong `viewing_slots`, sau `now`, chưa có trong `bookings`. Giờ user muốn không có trong danh sách → hỏi lại kèm slot còn trống. Căn tốt nhất không còn slot đúng ngày → **không tự đổi căn**, hỏi 1 câu với 2 lựa chọn.
+- **Hành động cam kết là mô phỏng:** ghi DB và audit, không gửi SMS/email thật.
+- **Tin nhắn sửa trên thẻ xác nhận** được thực thi nguyên văn bằng code, không đưa lại cho model. Thiết kế yêu cầu nội dung sửa vẫn qua `scrubPii` (design §17.5). <!-- TODO(coordinator): verify after Task 17/18 — `actionGate.edit` hiện không gọi `scrubPii`; cần route hoặc orchestrator làm việc này. -->
+- **"Model nhỏ cho việc đơn giản":** giám khảo chỉ nhập một model, nên việc đơn giản làm bằng code, không gọi model.
+
+---
+
+## 4. Tham số đã chốt
+
+| Tham số | Giá trị | Ở đâu trong code | Ghi chú |
+|---|---|---|---|
+| Ngưỡng giá cũ | > 30 ngày (đúng 30 ngày chưa cũ) | `STALE_PRICE_DAYS` (`core/search/filter.ts`) | Theo đề |
+| Tiêu chí Brief thành stale | > 14 ngày từ `confirmed_at` | `STALE_AFTER_MS` (`core/brief/stateMachine.ts`) | Tự quyết |
+| Gộp tự động | < 30 m, diện tích lệch ≤ 3%, cùng chủ, cùng PN, không mâu thuẫn định danh căn | `MERGE_MAX_M`, `MERGE_MAX_SIZE` (`core/search/dedupe.ts`) | Tự quyết theo cảnh báo của BTC |
+| "Có thể trùng" | < 100 m, diện tích lệch ≤ 10%, cùng chủ | `MAYBE_MAX_M`, `MAYBE_MAX_SIZE` | |
+| Trọng số xếp hạng có mốc | `0.40·giá + 0.30·quãng đường + 0.15·diện tích + 0.15·độ mới` | `WEIGHTS_WITH_LANDMARK` (`core/search/rank.ts`) | Giá quan trọng nhất với người thuê; mốc được nêu rõ thì quãng đường đứng thứ hai |
+| Trọng số không mốc | `0.55·giá + 0.25·diện tích + 0.20·độ mới` | `WEIGHTS_NO_LANDMARK` | |
+| Phạt | giá cũ −0.15, pet `unknown` −0.20 | `PENALTIES` | Giá cũ xếp thấp hơn tin tương đương giá mới (BTC); pet chưa rõ là rủi ro bị từ chối |
+| Nới điều kiện | pet `unknown` khi < 3 kết quả; ngân sách +5% khi 0 kết quả | `PET_UNKNOWN_MIN_RESULTS`, `BUDGET_RELAX_TOLERANCE` | Luôn có nhãn |
+| TTL token xác nhận | 10 phút | `CONFIRMATION_TTL_MS` (`infra/gate/actionGate.ts`) | |
+| Shortlist mặc định | 3 (tối đa 10) | `DEFAULT_SHORTLIST_N` (`core/planner/blocks.ts`) | Dùng khi goal cần shortlist mà không có `rank:N` |
+| Budget nút model | nlu 700/200 token, composer 900/450 token | `BLOCK_BUDGETS` | Tổng plan + 20% dự phòng (`RESERVE_PCT`) |
+| `max_tokens` | nlu 200, composer 450, composer chế độ ngắn 225 | `MAX_TOKENS` (`app/agents/prompts.ts`) | Retry lần 2 dùng ×1.5 |
+| Áp lực ngân sách | ≥ 80% → composer chế độ ngắn; ≥ 100% → template, không gọi model | `createBudget` (`app/executor/budget.ts`) | |
+| Timeout request model | 20 giây | `infra/llm/client.ts` | |
+| Ước lượng token khi provider không trả usage | ký tự / 3.5, làm tròn lên | `estimateTokens` (`infra/llm/usage.ts`) | `usage_source: "estimated"` |
+
+---
+
+## 5. Ruling khi triển khai (lệch so với plan)
+
+Tóm tắt các mục "Lệch so với plan" trong `_specs/handover/task-*.md`. Mỗi ruling có lý do và cái giá nếu sai trong handover tương ứng.
+
+| Task | Ruling chính |
+|---|---|
+| 1 — Contracts | Test chia 3 file theo module; `ExportLogSchema.plan` là `record \| null` để task không có plan vẫn hợp lệ |
+| 2 — Tiền | Thêm `fold()` dùng chung (bỏ dấu, `đ → d`); hỗ trợ thêm số VND viết thường (`12.000.000đ`) và "trở lên/trở xuống"; chỉ lấy biểu thức tiền đầu tiên |
+| 3 — Ngày | Thêm `toVnIso`, khung "trưa" 11–13, `explain` có giờ khi câu có giờ |
+| 4 — PII | `scrubPii` tìm mọi khoảng PII trước rồi mới giải quyết chồng lấn theo ưu tiên email > STK > SĐT > CCCD (cùng kết quả với quét tuần tự) |
+| 5 — DB, gate | Schema là chuỗi TS (`schema.ts`) thay vì file `.sql` để tsx, vitest, Docker nạp giống nhau; thêm `invalid_params`, `executor_failed`; thêm cột `options_json`, `editable_json`; một repo `confirmations` sở hữu cả `audit_log` |
+| 6 — listingService | Xử lý phủ định khi trích đặc điểm ("không có máy giặt"); importer nhận cả mảng tin đăng trần |
+| 7 — Khu vực | Viết tắt `bt`, `pn`… trong câu chỉ nhận khi đi sau `q.`/`quận` (vì "2PN" là 2 phòng ngủ); Quận 2, Quận 9 giữ riêng, không gộp vào Thủ Đức; nhãn quãng đường dùng dấu chấm thập phân |
+| 8 — Gộp trùng | Phủ quyết theo từng loại định danh (tầng / mã căn / block), không so cả tập token; union-find có chốt chống gộp bắc cầu; `maybe_dups` trỏ tin đại diện; ngưỡng 30 m là khoảng cách, không phải thời gian đăng; chưa dùng độ giống chữ (dễ gộp nhầm) |
+| 9 — Lọc, xếp hạng | Thêm `filterWithFallback` ở core; `budget_min_vnd` không dùng để lọc; `size_min_m2` là lọc cứng; không có ngân sách thì tin giá mới là `within` (UI chỉ nên nói "trong ngân sách" khi Brief có ngân sách); `score` làm tròn 4 chữ số để hoà ổn định |
+| 10 — Brief | `brief_editor`/`quick_reply` ghi đè giá trị confirmed, không tạo conflict; giá trị explicit mới trên tiêu chí stale ghi đè thành confirmed; inferred khác giá trị confirmed bị bỏ qua; `save` dùng `SAVEPOINT` để lồng được trong transaction ngoài |
+| 11 — Clarify | Thêm loại `stale_criterion` (ưu tiên thấp nhất); quy ước `value` của nút (`old`/`new`, `confirm`/`remove`, tên intent); bỏ `missing_required:areas` khi đã có `landmark`; cụm `raw` của user được bỏ `?` và cắt 40 ký tự để không thành 2 câu hỏi |
+| 12 — Planner | `total_budget` = tổng × 1.2 (plan mẫu ra 1920/780/2/25680, khác số minh hoạ 2600/800/3/30000 ở design §8.4); câu chữ `goal`/`risks` viết chung chung, không chứa dữ kiện mẫu; tự thêm `search`/`rank` khi cần; thêm `call_ids` cho S1; `done_when.args` của `decide`/`compose` có thêm `target`, `parts` |
+| 13 — LLM client | Lần gọi lỗi vẫn tính input ước lượng; `call()` trả thêm `call_ids` (fallback JSON mode sinh 2 bản ghi); chỉ fallback JSON mode khi 400/415/422 có nhắc `response_format`/`json`; `redirect: 'error'`; `chatCompletionsUrl` nhận cả URL đã có `/chat/completions`; `sanitizeError` chặt hơn plan; key bắt buộc không rỗng (Ollama nhập chuỗi bất kỳ); `DEFAULT_TASK_ID = 'T1'` |
+| 14 — nlu, composer | Cache là wrapper `createCachedLlm` đứng trước `llm.call`; thêm `mockResponder` (mock vẫn đi qua `llm.call` nên vẫn được ghi log); agents dùng interface cấu trúc `LlmLike` (app không import infra); `ruleParse` tìm khu vực cả khi câu không có "ở/tại"; `normalizePatch` có thể đổi key (cận dưới → `budget_min_vnd`; "khoảng X" lấy cận trên +10%) |
+| 15 — Dữ liệu mẫu | 24 tin với các nhóm ca khó chồng nhau; căn tốt thiếu slot T7 (L006) đặt ở hạng 2 để test e2e của căn hạng 1 vẫn có slot; cặp "có thể trùng" đặt ở Gò Vấp, ngoài tập ứng viên nhiệm vụ mẫu |
+| 16 — Tools, executor | Thêm repo `commitLog` cho `bookings`/`sent_messages`; handler tra theo `subtask.id` (id sinh theo goals, orchestrator dựng map từ `agent` và `done_when`) |
+| 19 — Web shell | Viết test cho web dù plan không yêu cầu; jsdom khai báo theo file; Tailwind 4 qua `@tailwindcss/vite`; lưu cấu hình model không dùng `useMutation` (mutation cache giữ biến request, tức giữ key) |
+| 20 — Chat | Nhãn tin đăng chép nguyên văn sang `web/src/copy.ts` (web không import được code server); nút "Bỏ qua" chỉ ẩn thẻ ở trình duyệt (chưa có endpoint huỷ); khoá Xác nhận khi có sửa đổi chưa lưu; đổi vai/Phiên mới/Reset xoá hội thoại đang hiển thị (tránh lộ số đầy đủ của vai owner) |
+| 21 — Brief, Kế hoạch & Log | Hiện cả tiêu chí `missing` để thêm được từ màn Brief; nút Xác nhận cho cả `inferred` và `stale`; tổng token tính ở client từ `calls` |
+
+<!-- TODO(coordinator): thêm ruling của Task 17, 18, 22 sau khi merge. -->
+
+---
+
+## 6. Chỗ thiết kế, plan và code chưa khớp
+
+Khi mâu thuẫn, thứ tự ưu tiên là design > plan > code. Các chỗ dưới đây là khác biệt về tên/chi tiết đã biết, không ảnh hưởng luật an toàn:
+
+| Chỗ | Thiết kế / plan ghi | Code hiện có | Ghi chú |
+|---|---|---|---|
+| Tên file | design: `pii/scrub.ts`, `planner/templates.ts`, prompt ở `server/src/prompts/` | `core/privacy/pii.ts`, `core/planner/blocks.ts` + `build.ts`, `app/agents/prompts.ts` | Chỉ là tên |
+| Bảng `users` | design §12 có bảng `users` | Schema không có; mỗi vai là user demo cố định | Đúng với giả định "mỗi vai một user demo" |
+| `total_budget` plan mẫu | design §8.4: 2600/800/3/30000 (minh hoạ) | 1920/780/2/25680 | Ruling Task 12 |
+| Số tin gần nhất gửi nlu | design §4.1: 2 tin | `runNlu` nhận tối đa 3 (`MAX_RECENT`), orchestrator quyết số truyền vào | <!-- TODO(coordinator): verify after Task 17 --> |
+| Chữ ký `llm.call` | design §11: `{agent, purpose, subtask_id, messages, max_tokens, json}` | `{agent, purpose, subtask_id?, system, user, max_tokens, json, retry_of?}` | Luôn đúng 2 message: system + user |
+| Trạng thái subtask | design §8.1 không có `degraded` | `SubtaskStatus` có `degraded` | Dùng khi composer rơi về template do hết ngân sách (design §8.3 có nhắc) |
+| Volume Docker | design §15: `./data:/app/data` | plan Task 22: named volume `gofind-data:/app/data` | <!-- TODO(coordinator): verify after Task 22 --> |
+| Image runtime | design §15: chỉ `dist` + production deps | plan Task 22: copy source, chạy `npx tsx server/src/main.ts` | <!-- TODO(coordinator): verify after Task 22 --> |
+| Vị trí tài liệu | plan Task 23: `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` | Đặt ở gốc repo | Đề yêu cầu nộp `ARCHITECTURE.md`, `README`, `DECISIONS.md`; để ở gốc cho giám khảo thấy ngay |
+| Chú thích trong `mock.ts` | ghi "metered as an estimated call" | `llm.call` ghi mock với `usage_source: "mock"`, 0 token | Chỉ chú thích code lệch, hành vi đúng thiết kế |
+| PII trong tin nhắn sửa trên thẻ | design §17.5: nội dung vẫn qua PII scrub | `actionGate.edit` không gọi `scrubPii` | <!-- TODO(coordinator): verify after Task 17/18 --> |
+
+---
+
+## 7. Hạn chế đã biết
+
+**Hiểu câu tiếng Việt bằng rule**
+- `parseMoney` chỉ lấy biểu thức tiền đầu tiên; chưa hiểu tiền viết bằng chữ ("mười hai triệu").
+- `resolveDateTime` chưa hiểu "đầu tuần", "giữa tháng", "tuần sau nữa", "12h đêm"; câu có nhiều ngày chỉ lấy ngày đầu.
+- `ruleParse` chỉ lấy một giá trị cho mỗi tiêu chí, không hiểu phủ định phức tạp ("không cần ở Quận 1").
+- Không dấu: "can gio" có thể bị hiểu là huyện Cần Giờ.
+- Khu vực chỉ có bảng quận/huyện TP.HCM; phường, đường, tỉnh khác chỉ khớp khi dữ liệu ghi giống hệt.
+
+**Gộp trùng là heuristic**
+- So mọi cặp, O(n²): ổn với vài trăm tin.
+- Định danh căn viết lạ ("căn góc", "tầng trệt", "PH-02", "lô B") không nhận ra nên không phủ quyết được.
+- Hai căn khác nhau mà một tin chỉ ghi tầng, tin kia chỉ ghi mã căn có thể bị gộp.
+
+**Khoảng cách là ước tính**
+- Đường chim bay × 1.3, không phải đường đi thật; thời gian xe máy theo tốc độ cố định 20 km/h.
+
+**SĐT**
+- Chỉ nhận số di động VN 10 số; số bàn (`028…`) chưa được che; số viết bằng chữ không nhận ra.
+
+**Khác**
+- Chưa có model planner fallback cho ý định ngoài template.
+- `vague_intent` luôn đưa 4 lựa chọn cố định.
+- Dữ liệu mẫu cố định quanh 17–27/12/2026: đặt clock sau 27/12 thì mọi slot đã qua, mọi giá thành giá cũ.
+- Chưa có endpoint huỷ thẻ xác nhận; thẻ bị bỏ qua tự hết hạn sau 10 phút.
+- Màn Kế hoạch chỉ hiện plan gần nhất.
+- Cache và key mất khi restart tiến trình (đúng thiết kế).
+
+---
+
+## 8. Phần còn thiếu, theo thứ tự ưu tiên
+
+<!-- TODO(coordinator): cập nhật sau khi merge Task 17/18/22 và chạy thật. -->
+
+1. **Nhật ký token thật với model thật** (ARCHITECTURE.md, mục "Nhật ký token thật") và đối chiếu với `total_budget`.
+2. **Kiểm thử tay đầu-cuối trên container** theo plan Task 20–22 (nhiệm vụ mẫu, đổi slot rồi xác nhận hai thẻ, "Có căn nào mới không?" sau Phiên mới, quét key và SĐT trên log/response/DB).
+3. **`scrubPii` cho nội dung tin nhắn sửa trên thẻ xác nhận** (design §17.5), nếu Task 17/18 chưa làm.
+4. **Endpoint huỷ thẻ xác nhận** (`POST /api/confirmations/:id/cancel`), để nút Huỷ trên UI có tác dụng ở server.
+5. **Chuyển `Candidate`, `Ranked`, `Relaxation` và `call_ids` của subtask vào `shared/src/contracts`** (đề xuất của handover Task 9 và 12).
+6. **Model planner fallback** cho ý định ngoài template, kiểm tra bằng `validatePlan` sẵn có.
+7. **Mở rộng rule tiếng Việt**: nhiều giá trị mỗi tiêu chí, phủ định, ngày tương đối dài hơn, tiền bằng chữ.
+8. **Gộp trùng**: dùng thêm độ giống chữ như tín hiệu phụ; nhận thêm kiểu định danh căn.
+9. **Đặt cọc và thương lượng** chạy thật (hiện chỉ thiết kế, luôn bị chặn).
+10. **UI**: lọc lựa chọn `vague_intent` theo ngữ cảnh, xem lịch sử nhiều plan.
+
+---
+
+## 9. Cách đã dùng AI
+
+- **Claude Code** được dùng cho phân tích đề, thiết kế, lập plan, viết code, viết test và tài liệu. Làm theo TDD: test viết trước, chạy thấy fail, rồi mới viết code tối thiểu để pass.
+- Nhiều task độc lập (khu vực, lọc/xếp hạng, gộp trùng, planner, LLM client, web) được giao cho các agent chạy song song trên nhánh riêng; mỗi task để lại một handover trong `_specs/handover/` gồm interface, lệnh test, ruling và hạn chế, để task sau và người review đọc lại mà không phải dựa vào trí nhớ của agent.
+- Người làm bài tự review từng module trước khi merge, đặc biệt các phần là cổng loại: che SĐT, cổng xác nhận, key, đo token.
+- Một số test được kiểm chứng thêm bằng mutation (tắt tính năng thì test phải fail), ghi trong handover Task 2, 6, 13, 14.
+- Không có dữ liệu thật: mọi tên, SĐT, chung cư trong `data/sample.json` và test đều là giả.
