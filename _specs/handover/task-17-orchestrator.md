@@ -132,3 +132,15 @@ Ghép mọi module thành một lượt chat, với ba yêu cầu bắt buộc c
 - **Lỗi đã sửa (Task 9, `filter.ts`):** chưa có ngân sách mà căn nào cũng mang nhãn "Trong ngân sách". Giờ `budget_status` là `unconfirmed` khi không có `budget_max_vnd`.
 - **Ruling:** chưa có tiêu chí nào về căn nhà (ngày giờ xem không tính) thì `searchFlow` chỉ nêu số căn và để clarify hỏi khu vực; không ghi `seen_ids`. *Vì sao:* danh sách lúc đó là ngẫu nhiên. *Sai thì mất gì:* user muốn "xem đại" phải nêu một tiêu chí trước.
 - **Test:** `npm test` → 749/749; `npm run typecheck` sạch.
+
+## Bổ sung lần 4 (2026-12-23): thẻ đặt lịch lỗi thời và "căn mới"
+- **Lỗi đã sửa:**
+  - Đổi ngày xem khi đang có thẻ: thẻ cũ vẫn xác nhận được, không có thẻ mới. Giờ `runOrRebook` huỷ thẻ cũ và đặt lại đúng căn đó.
+  - "Có căn nào mới không?" gọi căn cũ chưa hiện ra là "mới".
+  - "đổi **sang** thứ 3" bị đọc thành "**sáng** thứ 3" (`mentionsMorning` trong `shared/src/normalize/date.ts`).
+- **DB:** thêm bảng `user_known_listings` (repo `brief` sở hữu). DB cũ mở được, không cần migrate.
+- **Rulings:**
+  - Đổi ngày cùng lúc với đổi tiêu chí nhà thì chỉ huỷ thẻ cũ rồi tìm lại, không đặt lại căn cũ. *Sai thì mất gì:* user phải chọn căn thêm một lần.
+  - Import `replace`: coi cả kho là mới. *Sai thì mất gì:* báo thừa căn mới ngay sau khi thay dữ liệu.
+- **Test:** `npm test` → 767/767; `npm run typecheck` sạch.
+- **Hạn chế:** sửa ngày xem ở tab Brief không huỷ thẻ đang chờ (thẻ vẫn ghi rõ giờ của nó).
