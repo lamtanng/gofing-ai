@@ -14,3 +14,7 @@ test('wrapData puts JSON inside a single data block', () => {
   expect(s.startsWith('<data>')).toBe(true); expect(s.endsWith('</data>')).toBe(true);
   expect(s.match(/<\/data>/g)).toHaveLength(1);
 });
+
+test('nlu prompt tells the model how to pass a household size (code turns it into bedrooms)', () => {
+  expect(NLU_SYSTEM).toMatch(/người lớn[^\n]*bedrooms[^\n]*inferred/);
+});
