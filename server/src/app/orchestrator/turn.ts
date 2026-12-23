@@ -15,7 +15,7 @@ import { estimateRoute } from '../../core/geo/distance';
 import { detectFinancial, fastPath } from '../../core/nlu/fastpath';
 import { reconcile } from '../../core/nlu/reconcile';
 import { normalizePatch, type Vague } from '../../core/nlu/normalizePatch';
-import { undecidedAmount } from '../../core/nlu/undecided';
+import { undecidedAmounts } from '../../core/nlu/undecided';
 import { buildPlan } from '../../core/planner/build';
 import { validatePlan } from '../../core/planner/validate';
 import { scrubPii } from '../../core/privacy/pii';
@@ -23,7 +23,7 @@ import { COPY, CRITERION_LABEL, fill } from '../../core/reply/copy';
 import { listingAnswer } from '../../core/reply/listingInfo';
 import { renderBlocks, type TurnOutcome } from '../../core/reply/render';
 import { dedupeListings, type DedupeGroup } from '../../core/search/dedupe';
-import { isStalePrice, type Candidate, type Relaxation } from '../../core/search/filter';
+import { filterListings, isStalePrice, type Candidate, type Relaxation } from '../../core/search/filter';
 import { rankCandidates, type Ranked } from '../../core/search/rank';
 import { availableSlots } from '../../core/search/slots';
 import { applyChanges, suggestChanges, type Change } from '../../core/search/suggest';
@@ -265,6 +265,15 @@ export function createOrchestrator(d: OrchestratorDeps) {
       t.out.text = fill(COPY.time_taken, { id, time: Array.isArray(want) ? want.join('–') : String(want), date: dayLabel(date) });
       t.question = { id: 'missing_required:viewing_time', kind: 'missing_required', key: 'viewing_time', text: COPY.pick_free_slot,
         options: [...data.slots, ...(later ? [later] : [])].map((s) => ({ label: slotLabel(s), value: s })) };
+      return;
+    }
+    if (key === 'viewing_date' && data.dates) {
+      // "cuối tuần": only its days that are really free; when there is none, say so before offering the others.
+      const free = [...new Set(data.slots.map((s) => s.slice(0, 10)))];
+      const open = free.filter((x) => data.dates!.includes(x));
+      t.out.text = open.length === 1 ? fill(COPY.weekend_one, { id, day: dayLabel(open[0]) }) : open.length ? fill(COPY.select_done, { id }) : fill(COPY.weekend_none, { id });
+      t.question = { id: 'missing_required:viewing_date', kind: 'missing_required', key, text: open.length > 1 ? COPY.vague_weekend : COPY.missing_date,
+        options: (open.length ? open : free).map((x) => ({ label: dayLabel(x), value: x })) };
       return;
     }
     t.out.text ??= fill(COPY.select_done, { id });
@@ -584,7 +593,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const key = q.key as BriefKey | undefined;
     if (q.kind === 'conflict') {
       const keys = key ? [key] : BRIEF_KEYS.filter((k) => t.brief[k]?.pending_conflict);
-      for (const k of keys) t.brief = resolveConflict(t.brief, k, value === 'new' ? 'new' : 'old', t.now);
+      for (const k of keys) t.brief = resolveConflict(t.brief, k, value === 'new' || value === 'alt' ? value : 'old', t.now);
       return 'search';
     }
     if (q.kind === 'relax') {
@@ -729,7 +738,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const value = q && nlu.answer && !NOT_AN_ANSWER.has(nlu.intent) ? q.options[nlu.answer - 1]?.value : undefined;
     if (!q || value === undefined) return undefined;
     const keys = q.key ? [q.key as BriefKey] : askedKeys(t, q);
-    const offered = (k: BriefKey): unknown[] => (q.kind === 'conflict' ? [t.brief[k]?.value, t.brief[k]?.pending_conflict?.value]
+    const offered = (k: BriefKey): unknown[] => (q.kind === 'conflict' ? [t.brief[k]?.value, t.brief[k]?.pending_conflict?.value, t.brief[k]?.pending_conflict?.alt]
       : q.kind === 'relax' ? relaxChanges(value).filter((c) => c.key === k).map((c) => c.value) : []);
     const agrees = items.filter((i) => i.mode === 'explicit' && keys.includes(i.key)).every((i) => offered(i.key).some((v) => sameValue(v, i.value)));
     return agrees ? { value, rest: items.filter((i) => !keys.includes(i.key)) } : undefined;
@@ -822,14 +831,20 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const saved = (key: BriefKey) => ['confirmed', 'stale'].includes(t.brief[key]?.status ?? '');
       const before = t.brief;
       const asked = undo ? [] : askedKeys(t, pending);
-      const unsure = (key: BriefKey) => norm.guessed.includes(key) || (key.startsWith('budget_') && undecidedAmount(text));
+      const weighing = undecidedAmounts(text);
+      /** The two amounts being weighed, leaving out the one already saved. */
+      const weighed = (key: BriefKey) => {
+        const [a, b] = (key.startsWith('budget_') && weighing ? weighing : []).filter((v) => v !== t.brief[key]?.value);
+        return a === undefined ? {} : b === undefined ? { value: a } : { value: b, alt: a };
+      };
+      const unsure = (key: BriefKey) => norm.guessed.includes(key) || (key.startsWith('budget_') && weighing !== null);
       // Asking how far the listings on screen are from a place is not a wish to search near it: it never replaces a saved one.
       const wanted = new Set([nlu.intent, ...nlu.goals.map((x) => x.split(':')[0])]);
       const onlyAsks = session.last_results.length > 0 && (wanted.has('distance') || (wanted.has('compare') && !wanted.has('search') && !wanted.has('refine')))
         && !['rank', 'book', 'draft_message'].some((x) => wanted.has(x));
       const items = norm.items.map((i) => (i.key === 'landmark' && onlyAsks ? { ...i, mode: 'inferred' as const } : i))
         .map((i) => (norm.rewritten.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i)) // the user did say it: it replaces the saved value
-        .map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true } : i))
+        .map((i) => (unsure(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const, guess: true, ...weighed(i.key) } : i))
         .map((i) => (i.mode === 'explicit' && asked.includes(i.key) ? { ...i, source: 'quick_reply' as const } : i));
       const applied = applyPatch(t.brief, items, now);
       t.brief = applied.brief;
@@ -898,8 +913,22 @@ export function createOrchestrator(d: OrchestratorDeps) {
 
   function optionSource(t: Turn): OptionSource {
     const active = d.svc.all().filter((l) => l.status === 'active');
-    const prices = active.map((l) => l.price_vnd).sort((a, b) => a - b);
-    const q = (p: number) => prices[Math.min(prices.length - 1, Math.floor(p * (prices.length - 1)))] ?? 0;
+    // What the criteria known so far leave: the prices offered and the next question are about these homes, not the whole stock.
+    const { budget_max_vnd: _max, budget_min_vnd: _min, ...others } = t.brief;
+    const fitting = (brief: Brief) => filterListings(active, brief, t.now).map((c) => c.listing);
+    const priced = fitting(others);
+    const prices = (priced.length ? priced : active).map((l) => l.price_vnd).sort((a, b) => a - b);
+    // Rounded outwards, so a handful of homes still gives distinct prices.
+    const q = (p: number, round: (x: number) => number) => prices[round(p * (prices.length - 1))] ?? 0;
+    const quantiles: [number, number, number] = [q(0.25, Math.floor), q(0.5, Math.round), q(0.75, Math.ceil)];
+    /** How many of those homes an average answer to this question would rule out. */
+    const prune = (key: string): number => {
+      const left = fitting(t.brief); const n = left.length; if (!n) return 0;
+      if (key === 'budget_max_vnd') return quantiles.reduce((a, max) => a + left.filter((l) => l.price_vnd > max).length, 0) / quantiles.length;
+      const by = new Map<unknown, number>();
+      for (const l of left) { const v = key === 'areas' ? normalizeArea(l.area) ?? l.area : key === 'bedrooms' ? l.bedrooms : null; by.set(v, (by.get(v) ?? 0) + 1); }
+      return n - [...by.values()].reduce((a, c) => a + c * c, 0) / n;
+    };
     const focus = t.focus ?? t.session.focus_listing_id;
     const date = viewingDate(t.brief);
     const vagueDate = t.vague.find((v) => v.key === 'viewing_date');
@@ -907,7 +936,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     return {
       brief: t.brief,
       areasWithListings: [...new Set(active.map((l) => normalizeArea(l.area) ?? l.area))],
-      priceQuantiles: [q(0.25), q(0.5), q(0.75)],
+      priceQuantiles: quantiles,
+      prune,
       bedroomValues: [...new Set(active.map((l) => l.bedrooms))].sort((a, b) => a - b),
       slots: focus ? slotsOf(focus, date) : [],
       lastResults: t.shown ?? t.session.last_results,
