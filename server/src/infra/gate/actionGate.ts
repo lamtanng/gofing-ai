@@ -156,6 +156,8 @@ export function createActionGate(deps: ActionGateDeps) {
       if (!row || row.status !== 'pending') return;
       repo.update(id, { status: 'cancelled' });
       audit('cancel', row.action, id);
+      // A message linked to this booking could never execute now: cancel it too.
+      for (const m of repo.linkedPending(id)) { repo.update(m.id, { status: 'cancelled' }); audit('cancel', m.action, m.id, 'linked booking cancelled'); }
     },
 
     listPending: (): ConfirmationCard[] => repo.listPending().map(toCard),

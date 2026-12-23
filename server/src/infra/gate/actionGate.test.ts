@@ -125,3 +125,11 @@ test('executor receives the confirmation id alongside the DB params', () => {
   g.execute(c.id, c.token);
   expect(seen).toEqual([c.id]);
 });
+
+test('cancelling a booking card also cancels the linked message card (it could never run)', () => {
+  const g = gate();
+  const b = g.create('book_viewing', { listing_id: 'L1', slot: '2026-12-19T09:00:00+07:00' });
+  const m = g.create('send_message', { listing_id: 'L1', text_template: 'Hẹn {{slot}}', text: '' }, { linked_to: b.id });
+  g.cancel(b.id);
+  expect(g.get(m.id)!.status).toBe('cancelled'); expect(g.execute(m.id, m.token)).toEqual({ ok: false, reason: 'cancelled' });
+});
