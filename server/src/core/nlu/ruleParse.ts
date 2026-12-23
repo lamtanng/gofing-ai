@@ -1,0 +1,118 @@
+import type { BriefKey, NluOutput } from '@gofind/shared/contracts';
+import { parseMoney } from '@gofind/shared/normalize/money';
+import { resolveDateTime } from '@gofind/shared/normalize/date';
+import { findAreasInText } from '../geo/area';
+import { canonicalText, foldSameLength } from './spans';
+
+type Patch = NluOutput['patch'][number];
+type Span = { start: number; end: number };
+
+const NUM_WORD: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5 };
+const STOP = String.raw`(?=\s*(?:[,.;!?]|$|\s(?:roi|va|de|sau do|nhe|nha|giup|cho minh|voi)\b))`;
+
+// All patterns run on the folded, same-length copy; spans are cut from the original text.
+const MONEY = /(?<![\w.,])(?:(?:toi da|duoi|khong qua|max|tam|khoang|co|tu|tren|it nhat|toi thieu|ngan sach|gia)\s+)*\d+(?:[.,]\d+)?\s*(?:(?:-|den|toi)\s*\d+(?:[.,]\d+)?\s*)?(?:trieu|tr|cu|ty|ti|nghin|ngan|k)(?:\d{1,3}(?![\d.,])|\s\d{1,3}(?=\s*(?:[,.;!?]|$)))?(?:\s+ruoi)?(?:\s+(?:tro len|tro xuong|do lai))?(?![a-z\d])/g;
+const SIZE = /(?<![\w.,])((?:tu|tren|toi thieu|it nhat)\s+)?(\d+(?:[.,]\d+)?\s*(?:m2|m²|met vuong|m vuong))(?:\s+tro len)?/g;
+const BEDROOMS = /(?<![\w.,])(?:(\d{1,2})|(mot|hai|ba|bon|nam))\s*(?:phong ngu|pn|phong)(?![a-z])|\bstudio\b/;
+const PET = /\b(?:khong nuoi (?:thu cung|pet|cho|meo)|nuoi\s+(?:duoc\s+)?(?:con\s+)?((?:cho|meo|cun|thu cung|pet)(?:\s+(?:va|voi|,)\s*(?:cho|meo))?)|co\s+(?:nuoi\s+)?(?:con\s+|1 con\s+|mot con\s+)?((?:cho|meo)(?:\s+(?:va|voi)\s+(?:cho|meo))?))\b/;
+const DATE = /(?<!(?:can|cai|tin|so)\s)\b(?:(?:thu\s*(?:[2-7]|hai|ba|tu|nam|sau|bay)|t[2-7]|chu nhat|cn)(?:\s+(?:nay|tuan sau|tuan toi))?|cuoi tuan(?:\s+nay)?|hom nay|ngay mai|ngay kia|mai|\d{1,2}\/\d{1,2}(?:\/\d{4})?)(?![a-z\d\/])/;
+const CLOCK = /(?<![\w.,])\d{1,2}\s*(?:h|g|gio)\s*(?:\d{2})?(?:\s+(?:sang|trua|chieu|toi))?(?![a-z\d])/;
+const PART_OF_DAY = /\b(?:buoi\s+)?(?:sang|trua|chieu)\b/;
+const REF = /\b(?:can|cai|tin)\s+(?:thu|so)\s+(\d{1,2}|nhat|hai|ba|tu|nam)\b/g;
+
+export function ruleParse(text: string): NluOutput {
+  const orig = canonicalText(text).slice(0, 600);
+  const f = foldSameLength(orig);
+  const cut = (s: Span) => orig.slice(s.start, s.end).trim().slice(0, 120);
+  const patch: Patch[] = [];
+  const add = (key: BriefKey, raw: string) => { if (raw && !patch.some((p) => p.key === key)) patch.push({ key, raw, mode: 'explicit' }); };
+
+  // Landmark phrases first ("tới/đến/gần/cách X"), so their areas are not taken as search areas.
+  const places_raw: string[] = [];
+  const landmarkSpans: Span[] = [];
+  for (const m of orig.toLowerCase().matchAll(/(?:^|\s)(?:tới|đến|gần|cách|toi|den|gan|cach)\s+([^,.;!?]+)/g)) {
+    const word = f.slice(m.index!, m.index! + m[0].length).trim().split(' ')[0];
+    if (word === 'toi' && /[ốồổỗộ]/.test(orig.slice(m.index!, m.index! + 4).toLowerCase())) continue; // "tối" (evening / tối đa)
+    if (word === 'toi' && /^(?:da|thieu|\d)/.test(foldSameLength(m[1]))) continue; // unaccented "toi da"
+    const startRel = m[0].length - m[1].length;
+    let phrase = orig.slice(m.index! + startRel, m.index! + m[0].length);
+    const stop = foldSameLength(phrase).search(/\s(?:roi|va|de|bao xa|bao lau|nhe|nha|giup|cho minh)\b/);
+    if (stop > 0) phrase = phrase.slice(0, stop);
+    phrase = phrase.trim();
+    if (!phrase || /^\d/.test(phrase) || /^(day|nhat|nhu)\b/.test(foldSameLength(phrase))) continue;
+    const start = m.index! + startRel;
+    landmarkSpans.push({ start: m.index!, end: start + phrase.length });
+    if (places_raw.length < 5 && !places_raw.includes(phrase)) places_raw.push(phrase.slice(0, 60));
+  }
+  const inLandmark = (i: number) => landmarkSpans.some((s) => i >= s.start && i < s.end);
+
+  // Areas: phrase after "ở/tại/khu (vực)"; else any area named outside landmark phrases.
+  let areas: string[] = [];
+  for (const m of f.matchAll(/(?:^|\s)(?:o|tai|khu vuc|khu)\s+([^,.;!?]+)/g)) {
+    const seg = orig.slice(m.index! + m[0].length - m[1].length, m.index! + m[0].length);
+    for (const a of findAreasInText(seg)) if (!areas.includes(a)) areas.push(a);
+  }
+  if (!areas.length) {
+    const masked = [...orig].map((ch, i) => (inLandmark(i) ? ' ' : ch)).join('');
+    areas = findAreasInText(masked);
+  }
+  if (areas.length) add('areas', areas.join('|'));
+
+  for (const m of f.matchAll(MONEY)) {
+    const raw = cut({ start: m.index!, end: m.index! + m[0].length }).replace(/^(?:ngân sách|ngan sach|giá|gia)\s+/i, '');
+    const p = parseMoney(raw);
+    if (!p) continue;
+    add(p.min !== undefined && p.max === undefined ? 'budget_min_vnd' : 'budget_max_vnd', raw);
+    break;
+  }
+  const sizes = [...f.matchAll(SIZE)];
+  const size = sizes.find((m) => m[1]) ?? sizes[0];
+  if (size) { const s = size.index! + (size[1]?.length ?? 0); add('size_min_m2', cut({ start: s, end: s + size[2].length })); }
+  const br = BEDROOMS.exec(f);
+  if (br) add('bedrooms', cut({ start: br.index, end: br.index + br[0].length }));
+  const pet = PET.exec(f);
+  if (pet) {
+    const g = pet[1] ?? pet[2];
+    const s = g ? pet.index + pet[0].lastIndexOf(g) : pet.index;
+    add('pet', cut({ start: s, end: g ? s + g.length : pet.index + pet[0].length }));
+  }
+  const dateM = DATE.exec(f) ?? /(?<![\p{L}\d])mốt(?![\p{L}\d])/iu.exec(orig);
+  if (dateM) {
+    const raw = cut({ start: dateM.index, end: dateM.index + dateM[0].length });
+    if (resolveDateTime(raw, new Date(0))?.date || /cuoi tuan/.test(dateM[0])) add('viewing_date', raw);
+  }
+  const clock = CLOCK.exec(f);
+  if (clock) add('viewing_time', cut({ start: clock.index, end: clock.index + clock[0].length }));
+  else {
+    const pod = PART_OF_DAY.exec(f);
+    const evening = /(?:buổi\s+)?tối(?!\s*(?:đa|thiểu))/i.exec(orig);
+    if (pod) add('viewing_time', cut({ start: pod.index, end: pod.index + pod[0].length }));
+    else if (evening) add('viewing_time', evening[0]);
+  }
+
+  const refs: NluOutput['refs'] = [];
+  for (const m of f.matchAll(REF)) {
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : m[1] === 'nhat' ? 1 : NUM_WORD[m[1]];
+    if (n >= 1 && refs.length < 5) refs.push({ raw: cut({ start: m.index!, end: m.index! + m[0].length }), index: n - 1 });
+  }
+
+  const goals: string[] = [];
+  if (patch.length || /\btim\b/.test(f)) goals.push('search');
+  const rank = /\b(?:chon|top|loc ra|lay)\s+(\d{1,2}|hai|ba|bon|nam)\s*(?:can|cai)?\b/.exec(f);
+  if (rank) goals.push(`rank:${/^\d+$/.test(rank[1]) ? Number(rank[1]) : NUM_WORD[rank[1]]}`);
+  const distance = /quang duong|khoang cach|bao xa|di bao lau/.test(f);
+  if (/so sanh/.test(f) && !distance) goals.push('compare');
+  if (distance) goals.push('distance:landmark');
+  const target = refs.length && !/tot nhat/.test(f) ? `ref:${refs[0].index! + 1}` : 'best';
+  if (/dat lich|hen xem|xem nha|dat hen|\bbook\b/.test(f)) goals.push(`book:${target}`);
+  if (/soan|nhan tin|tin nhan|nhan cho|viet tin/.test(f)) goals.push(`draft_message:${target}`);
+  const fresh = /\b(?:co\s+)?(?:can|tin)\s+(?:nao\s+)?moi\b/.test(f);
+  if (fresh && !goals.length) goals.push('new_listings');
+
+  const first = goals[0]?.split(':')[0];
+  const intent: NluOutput['intent'] = goals.includes('search') ? 'search'
+    : first === 'book' ? 'book' : first === 'draft_message' ? 'draft_message' : first === 'new_listings' ? 'new_listings'
+      : first === 'compare' ? 'compare' : refs.length ? 'select' : 'unknown';
+
+  return { intent, goals: goals.slice(0, 10), patch: patch.slice(0, 12), refs, places_raw, vague: [] };
+}

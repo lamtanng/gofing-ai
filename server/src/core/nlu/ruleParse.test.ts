@@ -1,0 +1,67 @@
+import { ruleParse } from './ruleParse';
+
+const SAMPLE_LIKE = 'Tìm cho mình căn thuê ở Gò Vấp hoặc Quận 3, tối đa 9 triệu, 1 phòng ngủ, nuôi chó được. Chọn 2 căn tốt nhất, so sánh quãng đường tới trung tâm, rồi đặt lịch xem căn tốt nhất vào chủ nhật này và soạn sẵn tin nhắn cho chủ nhà.';
+const keys = (t: string) => Object.fromEntries(ruleParse(t).patch.map((p) => [p.key, p.raw]));
+
+// plan case
+test('rule parser extracts sample-like request', () => {
+  const o = ruleParse(SAMPLE_LIKE);
+  expect(o.goals).toEqual(['search', 'rank:2', 'distance:landmark', 'book:best', 'draft_message:best']);
+  expect(o.patch).toEqual(expect.arrayContaining([
+    { key: 'areas', raw: 'Gò Vấp|Quận 3', mode: 'explicit' }, { key: 'budget_max_vnd', raw: 'tối đa 9 triệu', mode: 'explicit' },
+    { key: 'bedrooms', raw: '1 phòng ngủ', mode: 'explicit' }, { key: 'pet', raw: 'chó', mode: 'explicit' },
+    { key: 'viewing_date', raw: 'chủ nhật này', mode: 'explicit' }]));
+  expect(o.places_raw).toEqual(['trung tâm']);
+  expect(o.intent).toBe('search');
+});
+
+// edge cases
+test('area without a preposition still found; landmark area not taken as search area', () => {
+  expect(keys('tìm nhà Bình Thạnh 2pn')).toMatchObject({ areas: 'Bình Thạnh', bedrooms: '2pn' });
+  const o = ruleParse('tìm căn gần Quận 1, 2 phòng ngủ');
+  expect(o.patch.find((p) => p.key === 'areas')).toBeUndefined(); expect(o.places_raw).toEqual(['Quận 1']);
+});
+test('money spans: shorthand, range, lower bound', () => {
+  expect(keys('tìm căn tối đa 12tr5')).toMatchObject({ budget_max_vnd: 'tối đa 12tr5' });
+  expect(keys('giá từ 8 đến 10 triệu')).toMatchObject({ budget_max_vnd: 'từ 8 đến 10 triệu' });
+  expect(keys('ngân sách từ 10 triệu trở lên')).toMatchObject({ budget_min_vnd: 'từ 10 triệu trở lên' });
+});
+test('62m2 is a size, not money; "từ 50m2" → size_min', () => {
+  const k = keys('căn 62m2, từ 50m2 trở lên');
+  expect(k.budget_max_vnd).toBeUndefined(); expect(k.size_min_m2).toBe('50m2');
+});
+test('"căn thứ 2" is a reference, not Monday', () => {
+  const o = ruleParse('đặt lịch căn thứ 2 giúp mình');
+  expect(o.patch.find((p) => p.key === 'viewing_date')).toBeUndefined();
+  expect(o.refs).toEqual([{ raw: 'căn thứ 2', index: 1 }]); expect(o.goals).toEqual(['book:ref:2']); expect(o.intent).toBe('book');
+});
+test('date and time: "3h chiều thứ 7 tuần sau", "cuối tuần", "mốt", "buổi sáng"', () => {
+  expect(keys('xem nhà 3h chiều thứ 7 tuần sau')).toMatchObject({ viewing_date: 'thứ 7 tuần sau', viewing_time: '3h chiều' });
+  expect(keys('hẹn xem cuối tuần')).toMatchObject({ viewing_date: 'cuối tuần' });
+  expect(keys('mốt đi xem')).toMatchObject({ viewing_date: 'mốt' });
+  expect(keys('xem buổi sáng thứ 7')).toMatchObject({ viewing_time: 'buổi sáng', viewing_date: 'thứ 7' });
+});
+test('"tối đa" is not evening and "tới" is not "tối"', () => {
+  const k = keys('tối đa 9 triệu, gần tới chợ');
+  expect(k.viewing_time).toBeUndefined();
+});
+test('pets: both, none, cat', () => {
+  expect(keys('nuôi chó và mèo')).toMatchObject({ pet: 'chó và mèo' });
+  expect(keys('không nuôi thú cưng')).toMatchObject({ pet: 'không nuôi thú cưng' });
+  expect(keys('mình có nuôi mèo')).toMatchObject({ pet: 'mèo' });
+});
+test('no diacritics input', () => {
+  const o = ruleParse('tim can o binh thanh toi da 10 trieu 2 phong ngu nuoi meo');
+  expect(Object.fromEntries(o.patch.map((p) => [p.key, p.raw]))).toMatchObject({ areas: 'Bình Thạnh', budget_max_vnd: 'toi da 10 trieu', bedrooms: '2 phong ngu', pet: 'meo' });
+});
+test('other intents', () => {
+  expect(ruleParse('có căn nào mới không').intent).toBe('new_listings');
+  expect(ruleParse('so sánh giúp mình mấy căn này').goals).toEqual(['compare']);
+  expect(ruleParse('chào bạn').intent).toBe('unknown');
+  expect(ruleParse('soạn tin nhắn cho chủ nhà căn tốt nhất').goals).toEqual(['draft_message:best']);
+});
+test('output always satisfies NluOutputSchema limits', async () => {
+  const { NluOutputSchema } = await import('@gofind/shared/contracts');
+  expect(NluOutputSchema.safeParse(ruleParse(SAMPLE_LIKE + ' ' + 'x'.repeat(500))).success).toBe(true);
+  expect(NluOutputSchema.safeParse(ruleParse('')).success).toBe(true);
+});
