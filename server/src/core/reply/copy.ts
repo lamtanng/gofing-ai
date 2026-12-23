@@ -70,6 +70,7 @@ export const COPY = {
   result_over: 'Không có căn nào đúng ngân sách, đây là {n} căn vượt tối đa 5%.',
   booking_replaced: 'Mình đã huỷ thẻ đặt lịch cũ vì bạn đổi ngày giờ xem.',
   booking_no_slots: 'Căn {id} hiện không còn slot xem nhà nào.',
+  date_unread: 'Mình chưa xác định được "{raw}" là ngày nào nên chưa dùng.',
   time_taken: 'Căn {id} không có lịch trống lúc {time} ngày {date}.',
   pick_free_slot: 'Bạn chọn khung còn trống nào dưới đây?',
   slot_assumption: 'Giờ xem: {slot} (khung còn trống phù hợp nhất, đổi được trên thẻ)',
