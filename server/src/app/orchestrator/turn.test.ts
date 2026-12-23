@@ -342,7 +342,7 @@ test('book without naming a listing: the focused one is used; none focused → a
   expect(questionOf(which.blocks).id).toMatch(/^unclear_reference/); expect(cardsOf(which.blocks)).toEqual([]);
   const list = questionOf(which.blocks).options.map((x: any) => x.value);
   const pick = list.findIndex((id: string) => data.listings.find((l: any) => l.id === id).viewing_slots.some((s: string) => s.startsWith('2026-12-19')));
-  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'x', index: pick }] }).handleTurn({ text: FREE });
+  await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'câu tự do', index: pick }] }).handleTurn({ text: FREE });
   const r = await withNlu({ intent: 'book' }).handleTurn({ text: 'đặt lịch xem đi' });
   expect(cardsOf(r.blocks).find((c: any) => c.action === 'book_viewing').params.listing_id).toBe(list[pick]);
   expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(0);
@@ -745,4 +745,16 @@ test('the model cannot be reached while reading a message: the user is told', as
   const r = await app.handleTurn({ text: PN_LIST });
   expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
   expect(r.blocks.filter((b: any) => b.type === 'notice' && /Không gọi được model/.test(b.text))).toHaveLength(1);
+});
+test('a day said after choosing a listing stays with that listing, even if the model points at another one', async () => {
+  await o.handleTurn({ text: PN_LIST });
+  const r = await withNlu({ intent: 'book', goals: ['book:ref'], refs: [{ raw: 'căn của chị Ngọc', index: 0 }] }).handleTurn({ text: 'đặt lịch căn của chị Ngọc đi' });
+  expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual(['L010']);
+  const r2 = await withNlu({ intent: 'book', goals: ['book:ref'], refs: [{ raw: 'T7 tuần này 18h', index: 0 }], patch: [{ key: 'viewing_date', raw: 'T7 tuần này', mode: 'explicit' }, { key: 'viewing_time', raw: '18h', mode: 'explicit' }] }).handleTurn({ text: 'vào T7 tuần này 18h đc k' });
+  expect(textOf(r2.blocks)).toMatch(/^Căn L010 không có lịch trống lúc 18:00/);
+});
+test('a distance question the model also calls a search is still answered with the distances', async () => {
+  await o.handleTurn({ text: PN_LIST });
+  const r = await askDistance(['sân bay', 'bách khoa'], 'căn nào gần sân bay với bách khoa hơn', { intent: 'search', goals: ['search', 'distance:landmark'] });
+  expect(textOf(r.blocks)).toMatch(/tới Sân bay Tân Sơn Nhất.*tới ĐH Bách Khoa/); expect(r.plan_id).toBeUndefined();
 });
