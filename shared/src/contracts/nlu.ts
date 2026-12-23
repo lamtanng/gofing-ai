@@ -7,10 +7,10 @@ export const INTENTS = [
 ] as const;
 
 /**
- * The model's own reading of a span: district names (areas) or VND (budget). Only a proposal — code checks it.
+ * The model's own reading of a span: district names (areas), VND (budget) or cat|dog|both|none (pet). Only a proposal — code checks it.
  * A malformed value is dropped instead of rejecting (and re-asking for) the whole output.
  */
-const PatchValueSchema = z.union([z.number(), z.array(z.string().max(40)).max(10)]).optional().catch(undefined);
+const PatchValueSchema = z.union([z.number(), z.array(z.string().max(40)).max(10), z.enum(['cat', 'dog', 'both', 'none'])]).optional().catch(undefined);
 
 /** Model output for understanding a free-form message. `raw` is the user's own words; code normalizes it. */
 export const NluOutputSchema = z.object({
@@ -21,6 +21,8 @@ export const NluOutputSchema = z.object({
   refs: z.array(z.object({ raw: z.string().max(60), index: z.number().int().nonnegative().optional() })).max(5),
   places_raw: z.array(z.string().max(60)).max(5),
   vague: z.array(z.object({ key: z.string().max(40), raw: z.string().max(60) })).max(5),
+  /** Districts the user does not want ("trừ Quận 7"). Only a proposal: code keeps the ones the message names. */
+  exclude_areas: z.array(z.string().max(40)).max(10).optional().catch(undefined),
   /** 1-based number of the pending question's option the user chose. Only a proposal: code checks it is on the list. */
   answer: z.number().int().min(1).optional().catch(undefined),
 });
@@ -28,11 +30,13 @@ export type NluOutput = z.infer<typeof NluOutputSchema>;
 
 /** Compact listing card sent to the composer: no title, description or phone (injection & PII safe). */
 export type ComposerCard = {
-  id: string; area: string; price_tr: number; br: number; m2: number;
+  id: string; area: string; /** with its unit, e.g. "10,2 triệu" */ price: string; br: number; m2: number;
   km?: number; stale: boolean; pet: string; feat: string[];
 };
 /** slot: false when no booking is prepared — the message then must NOT contain {{slot}} (default: required). */
-export type ComposerInput = { top: ComposerCard[]; best: string; owner_name: string; ask: string[]; slot?: boolean };
+export type ComposerFacts = { cheapest?: string; largest?: string; nearest?: string };
+/** facts: comparisons computed by code, so the model does not have to compare numbers itself. */
+export type ComposerInput = { top: ComposerCard[]; best: string; owner_name: string; ask: string[]; slot?: boolean; facts?: ComposerFacts };
 
 export const ComposerOutputSchema = z.object({
   compare: z.string().max(600),

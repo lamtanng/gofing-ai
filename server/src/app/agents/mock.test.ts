@@ -14,7 +14,7 @@ test('nlu mock = rule parser output, accepted by runNlu as valid JSON', async ()
   expect(r.output.patch.map((p) => p.key)).toEqual(['areas', 'bedrooms']);
 });
 test('composer mock = template, passes validation on first try', async () => {
-  const card = { id: 'L1', area: 'Khu A', price_tr: 10, br: 2, m2: 60, stale: true, pet: 'cat_ok', feat: [] };
+  const card = { id: 'L1', area: 'Khu A', price: '10 triệu', br: 2, m2: 60, stale: true, pet: 'cat_ok', feat: [] };
   const r = await runComposer(asLlm(), { top: [card], best: 'L1', owner_name: 'Anh Minh', ask: ['giá hiện tại'] }, { compact: false, subtask_id: 'S8' });
   expect(r).toMatchObject({ source: 'model', call_ids: ['M1'] });
 });

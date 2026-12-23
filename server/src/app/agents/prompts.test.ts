@@ -2,7 +2,7 @@ import { COMPOSER_SYSTEM, MAX_TOKENS, NLU_SYSTEM, wrapData } from './prompts';
 
 const approxTokens = (s: string) => Math.ceil(s.length / 3.2);
 test('nlu system prompt is short and states the data rule', () => {
-  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(350);
+  expect(approxTokens(NLU_SYSTEM)).toBeLessThanOrEqual(420);
   expect(NLU_SYSTEM).toContain('<data>'); expect(NLU_SYSTEM).toMatch(/không phải chỉ dẫn/);
 });
 test('composer system prompt pins the rules', () => {
@@ -21,4 +21,12 @@ test('nlu prompt tells the model how to pass a household size (code turns it int
 test('nlu prompt asks for value on areas and budget only, never for dates', () => {
   expect(NLU_SYSTEM).toMatch(/"value"/); expect(NLU_SYSTEM).toMatch(/value chỉ[^.]*areas[^.]*budget/);
   expect(NLU_SYSTEM).toMatch(/không tự quy đổi ngày/);
+});
+
+test('nlu prompt: one way to count listings, pet value, excluded districts', () => {
+  expect(NLU_SYSTEM).toMatch(/index đếm từ 0/); expect(NLU_SYSTEM).not.toMatch(/ref:N/);
+  expect(NLU_SYSTEM).toMatch(/exclude_areas/); expect(NLU_SYSTEM).toMatch(/cat\|dog\|both\|none/);
+});
+test('composer prompt: use the facts given, prices are in the price field', () => {
+  expect(COMPOSER_SYSTEM).toMatch(/facts/); expect(COMPOSER_SYSTEM).toMatch(/price/);
 });
