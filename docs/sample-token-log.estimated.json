@@ -1,0 +1,1275 @@
+{
+  "run_id": "2026-12-23-52170530",
+  "model": "loopback-estimate",
+  "provider_host": "loopback.invalid",
+  "tasks": [
+    {
+      "task_id": "T1",
+      "duration_ms": 43,
+      "plan": {
+        "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+        "task_id": "T1",
+        "intent": "search_compare_book_draft",
+        "goals": [
+          "search",
+          "rank:3",
+          "distance:landmark",
+          "book:best",
+          "draft_message:best"
+        ],
+        "total_budget": {
+          "input_tokens": 1920,
+          "output_tokens": 780,
+          "model_calls": 2,
+          "timeout_ms": 25680,
+          "reserve_pct": 20
+        },
+        "on_budget_pressure": {
+          "at_80_pct": "composer_compact_mode",
+          "at_100_pct": "template_fallback_no_more_model_calls"
+        },
+        "parallel_groups": [
+          [
+            "S5",
+            "S6"
+          ],
+          [
+            "S8",
+            "S9"
+          ]
+        ],
+        "sync_points": [
+          {
+            "after": [
+              "S5",
+              "S6"
+            ],
+            "node": "S7"
+          }
+        ],
+        "risks": [
+          "nlu hiểu sai ngày/khu vực",
+          "tin giá cũ lọt top",
+          "căn tốt nhất hết slot vào ngày đã chọn",
+          "provider không hỗ trợ JSON mode"
+        ],
+        "replan_triggers": [
+          "S3.count == 0",
+          "S3.count < 3",
+          "S6.slots_on_date == 0",
+          "brief_changed_during_plan",
+          "S1.failed_after_retry"
+        ],
+        "subtasks": [
+          {
+            "id": "S1",
+            "goal": "Trích ý định và tiêu chí thô từ câu tự do",
+            "agent": "model:nlu",
+            "allowed_tools": [],
+            "output_schema": {
+              "$ref": "NluOutput"
+            },
+            "done_when": {
+              "check": "zodValid",
+              "args": {
+                "schema": "NluOutput"
+              }
+            },
+            "budget": {
+              "input_tokens": 700,
+              "output_tokens": 200,
+              "model_calls": 1,
+              "timeout_ms": 8000
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 1,
+              "fallback": "rule_parser",
+              "replan_if": [
+                "intent_unknown"
+              ]
+            },
+            "inputs": [
+              {
+                "from": "turn",
+                "fields": [
+                  "user_text_scrubbed"
+                ]
+              },
+              {
+                "from": "brief",
+                "fields": [
+                  "summary"
+                ]
+              }
+            ],
+            "depends_on": [],
+            "status": "done",
+            "tokens_used": 456,
+            "call_ids": [
+              "c-e69988c4-1c37-414f-8c97-3545aab573cd"
+            ]
+          },
+          {
+            "id": "S2",
+            "goal": "Chuẩn hoá tiền/ngày/khu vực/mốc và cập nhật Search Brief",
+            "agent": "code:brief",
+            "allowed_tools": [
+              "normalize.money",
+              "normalize.date",
+              "normalize.area",
+              "places.resolve",
+              "brief.apply"
+            ],
+            "output_schema": {
+              "$ref": "BriefSnapshot"
+            },
+            "done_when": {
+              "check": "briefHas",
+              "args": {
+                "keys": [
+                  "areas",
+                  "budget_max_vnd",
+                  "bedrooms"
+                ],
+                "status_in": [
+                  "confirmed",
+                  "inferred"
+                ]
+              }
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 200
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "ask_missing_required",
+              "replan_if": [
+                "conflict_detected"
+              ]
+            },
+            "inputs": [
+              {
+                "from": "subtask:S1",
+                "fields": [
+                  "patch",
+                  "raw_spans"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S1"
+            ],
+            "status": "done",
+            "tokens_used": 0
+          },
+          {
+            "id": "S3",
+            "goal": "Lọc tin active theo Brief, gộp trùng, gắn nhãn giá cũ",
+            "agent": "code:search",
+            "allowed_tools": [
+              "listings.query",
+              "dedupe.run",
+              "staleness.tag"
+            ],
+            "output_schema": {
+              "$ref": "CandidateList"
+            },
+            "done_when": {
+              "check": "countGte",
+              "args": {
+                "min": 1
+              }
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 500
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "relax_with_labels(pet_unknown, budget+5%)",
+              "replan_if": [
+                "count==0"
+              ]
+            },
+            "inputs": [
+              {
+                "from": "subtask:S2",
+                "fields": [
+                  "areas",
+                  "budget_max_vnd",
+                  "bedrooms",
+                  "pet"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S2"
+            ],
+            "status": "done",
+            "tokens_used": 0
+          },
+          {
+            "id": "S4",
+            "goal": "Xếp hạng và chọn 3 căn khác nhau tốt nhất",
+            "agent": "code:rank",
+            "allowed_tools": [
+              "rank.score"
+            ],
+            "output_schema": {
+              "$ref": "Shortlist"
+            },
+            "done_when": {
+              "check": "shortlistDistinct",
+              "args": {
+                "n": 3,
+                "allow_less_if_candidates_lt": 3
+              }
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 200
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "return_available_with_note",
+              "replan_if": []
+            },
+            "inputs": [
+              {
+                "from": "subtask:S3",
+                "fields": [
+                  "candidates"
+                ]
+              },
+              {
+                "from": "brief",
+                "fields": [
+                  "landmark"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S3"
+            ],
+            "status": "done",
+            "tokens_used": 0
+          },
+          {
+            "id": "S5",
+            "goal": "Tính quãng đường ước tính từ các căn trong danh sách tới mốc địa điểm",
+            "agent": "code:geo",
+            "allowed_tools": [
+              "places.resolve",
+              "geo.distance"
+            ],
+            "output_schema": {
+              "$ref": "DistanceTable"
+            },
+            "done_when": {
+              "check": "allHaveDistanceOrNoData",
+              "args": {}
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 100
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "mark_place_no_data",
+              "replan_if": []
+            },
+            "inputs": [
+              {
+                "from": "subtask:S4",
+                "fields": [
+                  "ids",
+                  "lat",
+                  "lng"
+                ]
+              },
+              {
+                "from": "brief",
+                "fields": [
+                  "landmark"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S4"
+            ],
+            "status": "done",
+            "tokens_used": 0
+          },
+          {
+            "id": "S6",
+            "goal": "Lấy slot xem còn trống vào ngày xem đã chuẩn hoá",
+            "agent": "code:slots",
+            "allowed_tools": [
+              "slots.available"
+            ],
+            "output_schema": {
+              "$ref": "SlotMap"
+            },
+            "done_when": {
+              "check": "slotsComputed",
+              "args": {}
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 100
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "next_best_with_slot",
+              "replan_if": [
+                "best.slots_on_date==0"
+              ]
+            },
+            "inputs": [
+              {
+                "from": "subtask:S4",
+                "fields": [
+                  "ids"
+                ]
+              },
+              {
+                "from": "subtask:S2",
+                "fields": [
+                  "viewing_date"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S4"
+            ],
+            "status": "done",
+            "tokens_used": 0
+          },
+          {
+            "id": "S7",
+            "goal": "Chốt căn tốt nhất có slot đúng ngày và đề xuất khung giờ",
+            "agent": "code:decide",
+            "allowed_tools": [
+              "rank.pickBestWithSlot"
+            ],
+            "output_schema": {
+              "$ref": "BookingProposal"
+            },
+            "done_when": {
+              "check": "proposalHasListingAndSlotsOrQuestion",
+              "args": {
+                "target": "best"
+              }
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 100
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "ask_time_with_slots",
+              "replan_if": []
+            },
+            "inputs": [
+              {
+                "from": "subtask:S4",
+                "fields": [
+                  "ranked"
+                ]
+              },
+              {
+                "from": "subtask:S5",
+                "fields": [
+                  "table"
+                ]
+              },
+              {
+                "from": "subtask:S6",
+                "fields": [
+                  "slots"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S5",
+              "S6"
+            ],
+            "status": "done",
+            "tokens_used": 0
+          },
+          {
+            "id": "S8",
+            "goal": "Viết đoạn so sánh 3 căn và tin nhắn nháp cho chủ nhà căn được chọn",
+            "agent": "model:composer",
+            "allowed_tools": [],
+            "output_schema": {
+              "$ref": "ComposerOutput"
+            },
+            "done_when": {
+              "check": "composerValid",
+              "args": {
+                "parts": [
+                  "compare",
+                  "message"
+                ],
+                "mentions_ids": true,
+                "no_phone_digits": true,
+                "max_chars": 900,
+                "target": "best"
+              }
+            },
+            "budget": {
+              "input_tokens": 900,
+              "output_tokens": 450,
+              "model_calls": 1,
+              "timeout_ms": 12000
+            },
+            "needs_confirmation": false,
+            "on_failure": {
+              "max_retries": 1,
+              "fallback": "template_compare_and_message",
+              "replan_if": []
+            },
+            "inputs": [
+              {
+                "from": "subtask:S4",
+                "fields": [
+                  "compact_cards"
+                ]
+              },
+              {
+                "from": "subtask:S5",
+                "fields": [
+                  "table"
+                ]
+              },
+              {
+                "from": "subtask:S7",
+                "fields": [
+                  "listing_id",
+                  "slot",
+                  "stale_price"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S7"
+            ],
+            "status": "done",
+            "tokens_used": 400
+          },
+          {
+            "id": "S9",
+            "goal": "Tạo thẻ xác nhận đặt lịch xem nhà (chưa thực thi)",
+            "agent": "gate",
+            "allowed_tools": [
+              "gate.createConfirmation"
+            ],
+            "output_schema": {
+              "$ref": "ConfirmationCard"
+            },
+            "done_when": {
+              "check": "confirmationCreated",
+              "args": {
+                "action": "book_viewing"
+              }
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 100
+            },
+            "needs_confirmation": true,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "ask_time_with_slots",
+              "replan_if": [
+                "slot_taken"
+              ]
+            },
+            "inputs": [
+              {
+                "from": "subtask:S7",
+                "fields": [
+                  "listing_id",
+                  "slot"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S7"
+            ],
+            "status": "waiting_confirmation",
+            "tokens_used": 0
+          },
+          {
+            "id": "S10",
+            "goal": "Tạo thẻ xác nhận gửi tin nhắn cho chủ nhà (chưa gửi)",
+            "agent": "gate",
+            "allowed_tools": [
+              "gate.createConfirmation"
+            ],
+            "output_schema": {
+              "$ref": "ConfirmationCard"
+            },
+            "done_when": {
+              "check": "confirmationCreated",
+              "args": {
+                "action": "send_message"
+              }
+            },
+            "budget": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "model_calls": 0,
+              "timeout_ms": 100
+            },
+            "needs_confirmation": true,
+            "on_failure": {
+              "max_retries": 0,
+              "fallback": "show_draft_only",
+              "replan_if": []
+            },
+            "inputs": [
+              {
+                "from": "subtask:S8",
+                "fields": [
+                  "landlord_message"
+                ]
+              },
+              {
+                "from": "subtask:S7",
+                "fields": [
+                  "listing_id"
+                ]
+              }
+            ],
+            "depends_on": [
+              "S8"
+            ],
+            "status": "waiting_confirmation",
+            "tokens_used": 0
+          }
+        ]
+      },
+      "plans": [
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "task_id": "T1",
+          "intent": "search_compare_book_draft",
+          "goals": [
+            "search",
+            "rank:3",
+            "distance:landmark",
+            "book:best",
+            "draft_message:best"
+          ],
+          "total_budget": {
+            "input_tokens": 1920,
+            "output_tokens": 780,
+            "model_calls": 2,
+            "timeout_ms": 25680,
+            "reserve_pct": 20
+          },
+          "on_budget_pressure": {
+            "at_80_pct": "composer_compact_mode",
+            "at_100_pct": "template_fallback_no_more_model_calls"
+          },
+          "parallel_groups": [
+            [
+              "S5",
+              "S6"
+            ],
+            [
+              "S8",
+              "S9"
+            ]
+          ],
+          "sync_points": [
+            {
+              "after": [
+                "S5",
+                "S6"
+              ],
+              "node": "S7"
+            }
+          ],
+          "risks": [
+            "nlu hiểu sai ngày/khu vực",
+            "tin giá cũ lọt top",
+            "căn tốt nhất hết slot vào ngày đã chọn",
+            "provider không hỗ trợ JSON mode"
+          ],
+          "replan_triggers": [
+            "S3.count == 0",
+            "S3.count < 3",
+            "S6.slots_on_date == 0",
+            "brief_changed_during_plan",
+            "S1.failed_after_retry"
+          ],
+          "subtasks": [
+            {
+              "id": "S1",
+              "goal": "Trích ý định và tiêu chí thô từ câu tự do",
+              "agent": "model:nlu",
+              "allowed_tools": [],
+              "output_schema": {
+                "$ref": "NluOutput"
+              },
+              "done_when": {
+                "check": "zodValid",
+                "args": {
+                  "schema": "NluOutput"
+                }
+              },
+              "budget": {
+                "input_tokens": 700,
+                "output_tokens": 200,
+                "model_calls": 1,
+                "timeout_ms": 8000
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 1,
+                "fallback": "rule_parser",
+                "replan_if": [
+                  "intent_unknown"
+                ]
+              },
+              "inputs": [
+                {
+                  "from": "turn",
+                  "fields": [
+                    "user_text_scrubbed"
+                  ]
+                },
+                {
+                  "from": "brief",
+                  "fields": [
+                    "summary"
+                  ]
+                }
+              ],
+              "depends_on": [],
+              "status": "done",
+              "tokens_used": 456,
+              "call_ids": [
+                "c-e69988c4-1c37-414f-8c97-3545aab573cd"
+              ]
+            },
+            {
+              "id": "S2",
+              "goal": "Chuẩn hoá tiền/ngày/khu vực/mốc và cập nhật Search Brief",
+              "agent": "code:brief",
+              "allowed_tools": [
+                "normalize.money",
+                "normalize.date",
+                "normalize.area",
+                "places.resolve",
+                "brief.apply"
+              ],
+              "output_schema": {
+                "$ref": "BriefSnapshot"
+              },
+              "done_when": {
+                "check": "briefHas",
+                "args": {
+                  "keys": [
+                    "areas",
+                    "budget_max_vnd",
+                    "bedrooms"
+                  ],
+                  "status_in": [
+                    "confirmed",
+                    "inferred"
+                  ]
+                }
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 200
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "ask_missing_required",
+                "replan_if": [
+                  "conflict_detected"
+                ]
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S1",
+                  "fields": [
+                    "patch",
+                    "raw_spans"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S1"
+              ],
+              "status": "done",
+              "tokens_used": 0
+            },
+            {
+              "id": "S3",
+              "goal": "Lọc tin active theo Brief, gộp trùng, gắn nhãn giá cũ",
+              "agent": "code:search",
+              "allowed_tools": [
+                "listings.query",
+                "dedupe.run",
+                "staleness.tag"
+              ],
+              "output_schema": {
+                "$ref": "CandidateList"
+              },
+              "done_when": {
+                "check": "countGte",
+                "args": {
+                  "min": 1
+                }
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 500
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "relax_with_labels(pet_unknown, budget+5%)",
+                "replan_if": [
+                  "count==0"
+                ]
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S2",
+                  "fields": [
+                    "areas",
+                    "budget_max_vnd",
+                    "bedrooms",
+                    "pet"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S2"
+              ],
+              "status": "done",
+              "tokens_used": 0
+            },
+            {
+              "id": "S4",
+              "goal": "Xếp hạng và chọn 3 căn khác nhau tốt nhất",
+              "agent": "code:rank",
+              "allowed_tools": [
+                "rank.score"
+              ],
+              "output_schema": {
+                "$ref": "Shortlist"
+              },
+              "done_when": {
+                "check": "shortlistDistinct",
+                "args": {
+                  "n": 3,
+                  "allow_less_if_candidates_lt": 3
+                }
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 200
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "return_available_with_note",
+                "replan_if": []
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S3",
+                  "fields": [
+                    "candidates"
+                  ]
+                },
+                {
+                  "from": "brief",
+                  "fields": [
+                    "landmark"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S3"
+              ],
+              "status": "done",
+              "tokens_used": 0
+            },
+            {
+              "id": "S5",
+              "goal": "Tính quãng đường ước tính từ các căn trong danh sách tới mốc địa điểm",
+              "agent": "code:geo",
+              "allowed_tools": [
+                "places.resolve",
+                "geo.distance"
+              ],
+              "output_schema": {
+                "$ref": "DistanceTable"
+              },
+              "done_when": {
+                "check": "allHaveDistanceOrNoData",
+                "args": {}
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 100
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "mark_place_no_data",
+                "replan_if": []
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S4",
+                  "fields": [
+                    "ids",
+                    "lat",
+                    "lng"
+                  ]
+                },
+                {
+                  "from": "brief",
+                  "fields": [
+                    "landmark"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S4"
+              ],
+              "status": "done",
+              "tokens_used": 0
+            },
+            {
+              "id": "S6",
+              "goal": "Lấy slot xem còn trống vào ngày xem đã chuẩn hoá",
+              "agent": "code:slots",
+              "allowed_tools": [
+                "slots.available"
+              ],
+              "output_schema": {
+                "$ref": "SlotMap"
+              },
+              "done_when": {
+                "check": "slotsComputed",
+                "args": {}
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 100
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "next_best_with_slot",
+                "replan_if": [
+                  "best.slots_on_date==0"
+                ]
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S4",
+                  "fields": [
+                    "ids"
+                  ]
+                },
+                {
+                  "from": "subtask:S2",
+                  "fields": [
+                    "viewing_date"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S4"
+              ],
+              "status": "done",
+              "tokens_used": 0
+            },
+            {
+              "id": "S7",
+              "goal": "Chốt căn tốt nhất có slot đúng ngày và đề xuất khung giờ",
+              "agent": "code:decide",
+              "allowed_tools": [
+                "rank.pickBestWithSlot"
+              ],
+              "output_schema": {
+                "$ref": "BookingProposal"
+              },
+              "done_when": {
+                "check": "proposalHasListingAndSlotsOrQuestion",
+                "args": {
+                  "target": "best"
+                }
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 100
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "ask_time_with_slots",
+                "replan_if": []
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S4",
+                  "fields": [
+                    "ranked"
+                  ]
+                },
+                {
+                  "from": "subtask:S5",
+                  "fields": [
+                    "table"
+                  ]
+                },
+                {
+                  "from": "subtask:S6",
+                  "fields": [
+                    "slots"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S5",
+                "S6"
+              ],
+              "status": "done",
+              "tokens_used": 0
+            },
+            {
+              "id": "S8",
+              "goal": "Viết đoạn so sánh 3 căn và tin nhắn nháp cho chủ nhà căn được chọn",
+              "agent": "model:composer",
+              "allowed_tools": [],
+              "output_schema": {
+                "$ref": "ComposerOutput"
+              },
+              "done_when": {
+                "check": "composerValid",
+                "args": {
+                  "parts": [
+                    "compare",
+                    "message"
+                  ],
+                  "mentions_ids": true,
+                  "no_phone_digits": true,
+                  "max_chars": 900,
+                  "target": "best"
+                }
+              },
+              "budget": {
+                "input_tokens": 900,
+                "output_tokens": 450,
+                "model_calls": 1,
+                "timeout_ms": 12000
+              },
+              "needs_confirmation": false,
+              "on_failure": {
+                "max_retries": 1,
+                "fallback": "template_compare_and_message",
+                "replan_if": []
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S4",
+                  "fields": [
+                    "compact_cards"
+                  ]
+                },
+                {
+                  "from": "subtask:S5",
+                  "fields": [
+                    "table"
+                  ]
+                },
+                {
+                  "from": "subtask:S7",
+                  "fields": [
+                    "listing_id",
+                    "slot",
+                    "stale_price"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S7"
+              ],
+              "status": "done",
+              "tokens_used": 400
+            },
+            {
+              "id": "S9",
+              "goal": "Tạo thẻ xác nhận đặt lịch xem nhà (chưa thực thi)",
+              "agent": "gate",
+              "allowed_tools": [
+                "gate.createConfirmation"
+              ],
+              "output_schema": {
+                "$ref": "ConfirmationCard"
+              },
+              "done_when": {
+                "check": "confirmationCreated",
+                "args": {
+                  "action": "book_viewing"
+                }
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 100
+              },
+              "needs_confirmation": true,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "ask_time_with_slots",
+                "replan_if": [
+                  "slot_taken"
+                ]
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S7",
+                  "fields": [
+                    "listing_id",
+                    "slot"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S7"
+              ],
+              "status": "waiting_confirmation",
+              "tokens_used": 0
+            },
+            {
+              "id": "S10",
+              "goal": "Tạo thẻ xác nhận gửi tin nhắn cho chủ nhà (chưa gửi)",
+              "agent": "gate",
+              "allowed_tools": [
+                "gate.createConfirmation"
+              ],
+              "output_schema": {
+                "$ref": "ConfirmationCard"
+              },
+              "done_when": {
+                "check": "confirmationCreated",
+                "args": {
+                  "action": "send_message"
+                }
+              },
+              "budget": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+                "timeout_ms": 100
+              },
+              "needs_confirmation": true,
+              "on_failure": {
+                "max_retries": 0,
+                "fallback": "show_draft_only",
+                "replan_if": []
+              },
+              "inputs": [
+                {
+                  "from": "subtask:S8",
+                  "fields": [
+                    "landlord_message"
+                  ]
+                },
+                {
+                  "from": "subtask:S7",
+                  "fields": [
+                    "listing_id"
+                  ]
+                }
+              ],
+              "depends_on": [
+                "S8"
+              ],
+              "status": "waiting_confirmation",
+              "tokens_used": 0
+            }
+          ]
+        }
+      ],
+      "subtasks": [
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S1",
+          "agent": "model:nlu",
+          "status": "done",
+          "tokens_used": 456,
+          "token_budget": 900
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S2",
+          "agent": "code:brief",
+          "status": "done",
+          "tokens_used": 0,
+          "token_budget": 0
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S3",
+          "agent": "code:search",
+          "status": "done",
+          "tokens_used": 0,
+          "token_budget": 0
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S4",
+          "agent": "code:rank",
+          "status": "done",
+          "tokens_used": 0,
+          "token_budget": 0
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S5",
+          "agent": "code:geo",
+          "status": "done",
+          "tokens_used": 0,
+          "token_budget": 0
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S6",
+          "agent": "code:slots",
+          "status": "done",
+          "tokens_used": 0,
+          "token_budget": 0
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S7",
+          "agent": "code:decide",
+          "status": "done",
+          "tokens_used": 0,
+          "token_budget": 0
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S8",
+          "agent": "model:composer",
+          "status": "done",
+          "tokens_used": 400,
+          "token_budget": 1350
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S9",
+          "agent": "gate",
+          "status": "waiting_confirmation",
+          "tokens_used": 0,
+          "token_budget": 0
+        },
+        {
+          "plan_id": "PL-db839548-9df4-4fcb-a11c-6847cb5014f1",
+          "id": "S10",
+          "agent": "gate",
+          "status": "waiting_confirmation",
+          "tokens_used": 0,
+          "token_budget": 0
+        }
+      ],
+      "calls": [
+        {
+          "call_id": "c-e69988c4-1c37-414f-8c97-3545aab573cd",
+          "run_id": "2026-12-23-52170530",
+          "task_id": "T1",
+          "turn": 1,
+          "agent": "nlu",
+          "subtask_id": null,
+          "purpose": "nlu",
+          "input_tokens": 328,
+          "cached_input_tokens": 0,
+          "output_tokens": 128,
+          "usage_source": "estimated",
+          "retry_of": null,
+          "latency_ms": 21,
+          "model": "loopback-estimate",
+          "status": "ok",
+          "at": "2026-12-23T05:40:00.604Z"
+        },
+        {
+          "call_id": "c-e2011a54-a815-4754-add9-354cae608c73",
+          "run_id": "2026-12-23-52170530",
+          "task_id": "T1",
+          "turn": 1,
+          "agent": "composer",
+          "subtask_id": "S8",
+          "purpose": "compose",
+          "input_tokens": 284,
+          "cached_input_tokens": 0,
+          "output_tokens": 116,
+          "usage_source": "estimated",
+          "retry_of": null,
+          "latency_ms": 1,
+          "model": "loopback-estimate",
+          "status": "ok",
+          "at": "2026-12-23T05:40:00.618Z"
+        }
+      ],
+      "totals": {
+        "calls": 2,
+        "input_tokens": 612,
+        "cached_input_tokens": 0,
+        "output_tokens": 244,
+        "total_tokens": 856,
+        "cache_hits": 0
+      }
+    }
+  ]
+}
