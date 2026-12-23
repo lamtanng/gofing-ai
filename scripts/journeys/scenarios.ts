@@ -143,8 +143,7 @@ export const JOURNEYS: Journey[] = [
   ] },
   { id: 'B06', group: 'Tìm từ từ', who: 'Dùng từ lóng về tiền', steps: [
     say('kiếm căn 2pn quận 7 tầm 12 củ', { brief: { areas: [Q7], bedrooms: 2, budget_max_vnd: [12 * TR, 13.2 * TR] }, has: ['L018'] }),
-    say('nếu lên tối đa 15 chai thì có căn 3 phòng ngủ không', { ask: true }),
-    pick(/mới/i, { brief: { bedrooms: 3, budget_max_vnd: 15 * TR }, has: ['L021'] }),
+    say('nếu lên tối đa 15 chai thì có căn 3 phòng ngủ không', { brief: { bedrooms: 3, budget_max_vnd: 15 * TR }, has: ['L021'], ask: false }),
     say('có hồ bơi không', { text: /hồ bơi/i }),
   ] },
   { id: 'B07', group: 'Tìm từ từ', who: 'Chỉ nói mốc địa điểm, không nói quận', steps: [
@@ -178,27 +177,24 @@ export const JOURNEYS: Journey[] = [
   // ---------------- C. Đổi ý, mâu thuẫn ----------------
   { id: 'C01', group: 'Đổi ý', who: 'Tăng ngân sách giữa chừng', steps: [
     say('tìm căn 2PN Phú Nhuận dưới 11 triệu cho nuôi mèo', { brief: { areas: [PN] }, listings: true, all: { areas: [PN], max: 11 * TR, br: 2, pet: 'cat' } }),
-    say('mình ráng lên được 13 triệu', { ask: /11 triệu[\s\S]*13 triệu/ }),
+    say('mình ráng lên được 13 triệu', { brief: { budget_max_vnd: 13 * TR }, text: /11 triệu[\s\S]*13 triệu/, has: ['L010'], ask: false }),
     say('lấy 13 triệu', { brief: { budget_max_vnd: 13 * TR }, has: ['L010'], ask: false }),
     say('căn L010 giá còn đúng không', { text: /thay đổi|xác nhận|hỏi/i }),
   ] },
   { id: 'C02', group: 'Đổi ý', who: 'Đổi hẳn khu vực rồi quay lại', steps: [
     say('2 phòng ngủ Bình Thạnh dưới 12 triệu', { all: { areas: [BT] }, listings: true }),
-    say('thôi đổi qua Gò Vấp đi', { ask: true }),
-    pick(/mới|Gò Vấp/i, { brief: { areas: [GV] }, all: { areas: [GV] }, listings: true }),
-    say('mà Gò Vấp xa quá, quay lại Bình Thạnh', { ask: true }),
-    pick(/mới|Bình Thạnh/i, { brief: { areas: [BT] }, all: { areas: [BT] }, listings: true }),
+    say('thôi đổi qua Gò Vấp đi', { brief: { areas: [GV] }, all: { areas: [GV] }, listings: true, ask: false }),
+    say('mà Gò Vấp xa quá, quay lại Bình Thạnh', { brief: { areas: [BT] }, all: { areas: [BT] }, listings: true, ask: false }),
   ] },
   { id: 'C03', group: 'Đổi ý', who: 'Giữ tiêu chí cũ khi được hỏi', steps: [
     say('căn 2 phòng Gò Vấp dưới 9 triệu', { listings: true }),
-    say('hay là 3 phòng ngủ nhỉ', { ask: true }),
+    say('hay là 3 phòng ngủ nhỉ', { brief: { bedrooms: 3 } }),
     say('thôi giữ như cũ', { brief: { bedrooms: 2 }, ask: false }),
     say('căn 1 cách quận 1 bao xa', { text: /km/, notText: /chưa hiểu/i }),
   ] },
   { id: 'C04', group: 'Đổi ý', who: 'Đổi nhiều tiêu chí cùng lúc kèm việc phải làm', steps: [
     say('2PN Bình Thạnh tối đa 12 triệu, nuôi mèo', { listings: true }),
-    say('đổi sang Thủ Đức dưới 8 triệu, tìm rồi soạn tin nhắn cho chủ căn tốt nhất luôn', { ask: true, cards: [] }),
-    pick(/mới/i, { brief: { areas: [TD], budget_max_vnd: 8 * TR }, has: ['L023'], cards: ['send_message'] }), send,
+    say('đổi sang Thủ Đức dưới 8 triệu, tìm rồi soạn tin nhắn cho chủ căn tốt nhất luôn', { brief: { areas: [TD], budget_max_vnd: 8 * TR }, has: ['L023'], cards: ['send_message'] }), send,
   ] },
   { id: 'C05', group: 'Đổi ý', who: 'Bỏ một tiêu chí', steps: [
     say('Phú Nhuận 2 phòng ngủ dưới 12 triệu nuôi mèo', { listings: true, hasNot: ['L004'] }),
@@ -220,8 +216,7 @@ export const JOURNEYS: Journey[] = [
   ] },
   { id: 'C08', group: 'Đổi ý', who: 'Giảm ngân sách quá thấp rồi nới lại', steps: [
     say('2 phòng ngủ Phú Nhuận dưới 11 triệu', { listings: true }),
-    say('giảm xuống 6 triệu được không', { ask: true }),
-    pick(/6 triệu|mới/i, { brief: { budget_max_vnd: 6 * TR }, listings: false, text: /chưa có/i }),
+    say('giảm xuống 6 triệu được không', { brief: { budget_max_vnd: 6 * TR }, listings: false, text: /chưa có/i }),
     say('thôi 10 triệu rưỡi đi', { notText: /chưa hiểu/i }), { pick: /^10,5|mới/i, opt: true },
     say('tìm lại giúp mình', { brief: { budget_max_vnd: 10.5 * TR }, has: ['L002', 'L004'] }),
   ] },
