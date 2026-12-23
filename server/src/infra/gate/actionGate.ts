@@ -102,6 +102,7 @@ export function createActionGate(deps: ActionGateDeps) {
       const a = row.action as 'book_viewing' | 'send_message';
       const bad = Object.keys(patch).filter((k) => !EDITABLE[a].includes(k));
       if (bad.length) throw new Error(`not editable: ${bad.join(', ')}`);
+      if (typeof patch.text === 'string' && !patch.text.trim()) throw new Error('text_empty');
       const old = JSON.parse(row.params_json);
       let next: Record<string, unknown> = { ...old, ...patch };
       if (a === 'send_message' && typeof patch.text === 'string') {
@@ -146,8 +147,9 @@ export function createActionGate(deps: ActionGateDeps) {
         });
         audit('execute', a, id, undefined, params);
         return { ok: true, result };
-      } catch {
-        return fail('executor_failed');
+      } catch (e) {
+        const reason = (e as Error).message;
+        return fail(reason === 'listing_unavailable' || reason === 'slot_unavailable' ? reason : 'executor_failed');
       }
     },
 
@@ -160,6 +162,17 @@ export function createActionGate(deps: ActionGateDeps) {
       for (const m of repo.linkedPending(id)) { repo.update(m.id, { status: 'cancelled' }); audit('cancel', m.action, m.id, 'linked booking cancelled'); }
     },
 
+    /** Still pending, but its time to be confirmed is over: it must not be described as waiting. */
+    expired: (c: ConfirmationCard) => deps.realNow().getTime() > Date.parse(c.expires_at),
+    /** The card as it can be confirmed now: same params, new token and time when the old ones ran out. */
+    renew(c: ConfirmationCard): ConfirmationCard {
+      if (!this.expired(c) || repo.get(c.id)?.status !== 'pending') return c;
+      const card = toCard(reissue(c.id, c.params));
+      audit('edit', c.action, c.id, 'renewed', c.params);
+      return card;
+    },
+
+    /** Every card not used or cancelled, expired ones included (they can be renewed, so they are cancelled like the others). */
     listPending: (): ConfirmationCard[] => repo.listPending().map(toCard),
     get: (id: string) => { const r = repo.get(id); return r ? toCard(r) : undefined; },
     audit: () => repo.auditAll(),

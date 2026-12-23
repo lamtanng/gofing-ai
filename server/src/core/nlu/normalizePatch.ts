@@ -1,6 +1,6 @@
 import type { BriefKey, BriefPatchItem, NluOutput, PetWish, Place } from '@gofind/shared/contracts';
 import { parseMoney } from '@gofind/shared/normalize/money';
-import { resolveDateTime, type DateParse } from '@gofind/shared/normalize/date';
+import { isViewingDay, resolveDateTime, type DateParse } from '@gofind/shared/normalize/date';
 import { fold } from '@gofind/shared/normalize/text';
 import { findAreasInText, normalizeArea, resolvePlace } from '../geo/area';
 import { householdRooms } from './household';
@@ -133,7 +133,7 @@ export function normalizePatch(nlu: NluOutput, now: Date, places: Place[]): { it
         break;
       }
       case 'viewing_date': {
-        const r = dateFrom(raw, plain, (x) => !!x.date);
+        const r = dateFrom(raw, plain, (x) => !!x.date && isViewingDay(x.date, now));
         if (!r) { vague.push({ key, raw }); break; }
         const { d } = r;
         pushRead(key, d.date, mode, raw, r.reworded);

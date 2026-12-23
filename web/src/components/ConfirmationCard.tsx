@@ -3,16 +3,19 @@ import type { ConfirmationCard as Card, ExecuteFailure } from '@gofind/shared/co
 import { slotLabel } from '@gofind/shared/normalize/date';
 import { ApiError, type ConfirmationPatch } from '../api/client';
 
-const REASONS: Record<ExecuteFailure, string> = {
+const REASONS: Record<ExecuteFailure | 'text_empty', string> = {
+  text_empty: 'Nội dung tin nhắn không được để trống.',
   not_found: 'Không tìm thấy thẻ xác nhận.',
   invalid_token: 'Thẻ đã thay đổi, hãy tải lại rồi xác nhận lại.',
   used: 'Thẻ này đã được thực hiện.',
-  expired: 'Thẻ đã hết hạn.',
+  expired: 'Thẻ đã hết hạn. Bấm Tải lại thẻ để dùng tiếp.',
   hash_mismatch: 'Nội dung thẻ không khớp, hãy tải lại.',
   dependency_pending: 'Cần xác nhận đặt lịch trước khi gửi tin.',
   cancelled: 'Thẻ đã bị huỷ.',
   blocked: 'Hành động tài chính hoặc pháp lý bị chặn.',
   invalid_params: 'Tham số không hợp lệ.',
+  listing_unavailable: 'Căn này không còn cho thuê.',
+  slot_unavailable: 'Khung giờ này đã qua hoặc đã có người đặt. Bạn chọn giờ khác.',
   executor_failed: 'Không thực hiện được (khung giờ có thể đã có người đặt).',
 };
 
@@ -54,8 +57,8 @@ function CardBody({ card, waitingOnBooking, onSave, onExecute, onReload, onDismi
     try {
       await action();
     } catch (e) {
-      const reason = e instanceof ApiError ? e.reason : undefined;
-      setError(reason ? REASONS[reason] ?? reason : (e as Error).message);
+      const code = (e instanceof ApiError && e.reason) || (e as Error).message; // a refused edit carries its code as the message
+      setError((REASONS as Record<string, string>)[code] ?? code);
     } finally {
       setBusy(false);
     }

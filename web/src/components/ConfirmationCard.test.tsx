@@ -46,3 +46,9 @@ test('a used card has no actions left', () => {
   expect(screen.getByText('Đã thực hiện')).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+test('a refused edit is explained in words, not by its code', async () => {
+  render(<ConfirmationCard {...props} card={messageCard()} onSave={async () => { throw new ApiError('text_empty', 400); }} />);
+  fireEvent.change(screen.getByLabelText('Nội dung tin nhắn'), { target: { value: ' ' } }); fireEvent.click(screen.getByText('Lưu thay đổi'));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/không được để trống/);
+});

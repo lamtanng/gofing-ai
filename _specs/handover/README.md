@@ -37,4 +37,7 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | — | Model biết màn hình đang có gì (`state`); đưa `DISABLED_STEPS` và 9 bản sửa vào `feat/prototype` | ✅ Xong, chưa chạy với model thật | `npm test` → 883/883; `MOCK=1` nlu-eval 42/81 → 45/81 sau khi code kiểm tra | [screen-state](screen-state.md) |
 | — | Báo sau khi xác nhận; nhãn `ask_status` trả lời "xong chưa?" | ✅ Xong, chưa chạy với model thật | `npm test` pass; `MOCK=1` nlu-eval 42/85 → 45/85 | [confirm-note-status](confirm-note-status.md) |
 | — | Hỏi đúng chỗ chưa rõ (mục 3 của đề) | ✅ Xong, chưa chạy lại 50 hành trình với model thật | server+shared 883/883, web 69/69 | [ask-the-right-thing](ask-the-right-thing.md) |
+| — | Chọn căn thì đi tới đặt lịch | ✅ Xong | server+shared 888/888, web 69/69 | [choose-then-view](choose-then-view.md) |
 | — | Hai bộ đo chờ và gửi lại khi provider giới hạn gọi | ✅ Xong, chưa chạy với model thật | `pacedFetch.test.ts` 7/7; provider giả: 2 lần chờ, 0 lần gọi lỗi | [paced-measuring-runs](paced-measuring-runs.md) |
+| — | Điều kiện của từng hành động (`NEEDS`) | ✅ Xong | server+shared 936/936, web 70/70 | [preconditions](preconditions.md) |
+| — | Kiểm tra trước khi nộp, viết lại README và DECISIONS | ✅ Xong | 1002/1002; container 32/32, gate-check đạt | [submission-check](submission-check.md) |

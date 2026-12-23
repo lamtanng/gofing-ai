@@ -66,3 +66,10 @@ test('once a call was refused through every retry, later calls are sent once: an
   expect((await f('http://x')).status).toBe(200); // … so a refusal is waited out again
   expect(r.starts).toHaveLength(7); expect(r.slept).toHaveLength(3);
 });
+test('an overloaded model is waited out like a rate refusal; any other server error is returned at once', async () => {
+  const r = rig([{ status: 503, body: '[503]: {"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"} (reset after 16s)' }, OK]);
+  const f = pacedFetch(r.inner, { waitMs: 1000, sleep: r.sleep, now: r.now });
+  expect((await f('http://x')).status).toBe(200); expect(r.slept).toEqual([16000]);
+  const broken = rig([{ status: 500, body: 'internal error' }, OK]);
+  expect((await pacedFetch(broken.inner, { sleep: broken.sleep, now: broken.now })('http://x')).status).toBe(500); expect(broken.slept).toEqual([]);
+});
