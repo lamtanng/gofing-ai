@@ -350,11 +350,11 @@ test('book without naming a listing: the focused one is used; none focused → a
   expect(cardsOf(r.blocks).find((c: any) => c.action === 'book_viewing').params.listing_id).toBe(list[pick]);
   expect((db.prepare('SELECT COUNT(*) n FROM bookings').get() as any).n).toBe(0);
 });
-test('a listing chosen before any viewing date: asks for the date with its free days, then a typed date makes the card', async () => {
+test('a listing chosen before any viewing date: asks when with its free slots, then a typed date makes the card', async () => {
   await o.handleTurn({ text: SEARCH });
   const r = await o.handleTurn({ text: 'căn thứ 1' });
-  const q = questionOf(r.blocks); expect(q.id).toBe('missing_required:viewing_date'); expect(q.options.length).toBeGreaterThan(0);
-  const date = q.options[0].value as string; const [, m, d] = date.split('-');
+  const q = questionOf(r.blocks); expect(q.id).toBe('missing_required:viewing_time'); expect(q.options.length).toBeGreaterThan(0);
+  const date = (q.options[0].value as string).slice(0, 10); const [, m, d] = date.split('-');
   const r2 = await o.handleTurn({ text: `chắc là ${Number(d)}/${Number(m)} đó` });
   expect(cardsOf(r2.blocks)[0]).toMatchObject({ action: 'book_viewing' }); expect(cardsOf(r2.blocks)[0].params.slot.startsWith(date)).toBe(true);
 });
@@ -724,7 +724,7 @@ test('choosing or messaging about a listing with an old price keeps the label an
   const pick = async () => { briefRepo.save('R1', {}); o.newSession(); return listingsOf((await o.handleTurn({ text: PN_LIST })).blocks).findIndex((l: any) => l.id === 'L010') + 1; };
   const chosen = await o.handleTurn({ text: `căn thứ ${await pick()}` });
   expect(listingsOf(chosen.blocks)[0]).toMatchObject({ id: 'L010', labels: { stale_price: true, budget_status: 'unconfirmed' } });
-  const booked = await o.handleTurn({ quick_reply: { question_id: questionOf(chosen.blocks).id, value: '2026-12-19' } });
+  const booked = await o.handleTurn({ quick_reply: { question_id: questionOf(chosen.blocks).id, value: '2026-12-19T15:30:00+07:00' } });
   expect(cardsOf(booked.blocks).find((c: any) => c.action === 'send_message').params.text).toMatch(STALE_ASK);
   const n = await pick();
   const draft = await withNlu({ intent: 'draft_message', refs: [{ raw: `căn ${n}`, index: n - 1 }] }).handleTurn({ text: `soạn tin cho chủ căn ${n}` });
@@ -866,11 +866,11 @@ test('"cuối tuần": only weekend days with a free slot are offered; none → 
     return withNlu({ intent: 'book', goals: ['book:ref'], refs: [{ raw: `căn ${at + 1}`, index: at }], patch: [{ key: 'viewing_date', raw: 'cuối tuần này', mode: 'explicit' }] }).handleTurn({ text: `đặt lịch xem căn ${at + 1} cuối tuần này` });
   };
   const one = await weekend(PN_LIST, 'L002'); // 19/12 (Saturday), 22/12
-  expect(labels(questionOf(one.blocks))).toEqual(['T7 19/12']); expect(cardsOf(one.blocks)).toEqual([]); expect(textOf(one.blocks)).toMatch(/L002 chỉ còn lịch trống T7 19\/12/);
+  expect(labels(questionOf(one.blocks))).toEqual(['T7 19/12 10:00', 'T7 19/12 16:00']); expect(cardsOf(one.blocks)).toEqual([]); expect(textOf(one.blocks)).toMatch(/L002 chỉ còn lịch trống T7 19\/12/);
   const two = await weekend('tìm căn Quận 7 2 phòng ngủ tối đa 12 triệu', 'L018'); // 19, 20, 27/12
-  expect(labels(questionOf(two.blocks))).toEqual(['T7 19/12', 'CN 20/12']);
+  expect(labels(questionOf(two.blocks))).toEqual(['T7 19/12 10:00', 'CN 20/12 10:00']);
   const none = await weekend('tìm căn Gò Vấp 2 phòng ngủ tối đa 9 triệu nuôi chó', 'L024'); // 21, 22/12
-  expect(textOf(none.blocks)).toMatch(/L024 không còn lịch trống cuối tuần này/); expect(labels(questionOf(none.blocks))).toEqual(['T2 21/12', 'T3 22/12']);
+  expect(textOf(none.blocks)).toMatch(/L024 không còn lịch trống cuối tuần này/); expect(labels(questionOf(none.blocks))).toEqual(['T2 21/12 09:00', 'T3 22/12 09:00']);
 });
 test('budget buttons are prices of the homes in the chosen area', async () => {
   const q = questionOf((await o.handleTurn({ text: 'tìm căn 2 phòng ngủ ở Gò Vấp' })).blocks);
@@ -888,4 +888,45 @@ test('an unnumbered listing that is not clear is not reported as missing', async
   await o.handleTurn({ text: PN_LIST });
   const r = await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn đó' }] }).handleTurn({ text: 'căn đó có máy giặt không' });
   expect(textOf(r.blocks)).toMatch(/chưa rõ bạn nói căn nào/); expect(textOf(r.blocks)).not.toMatch(/Không tìm thấy/);
+});
+
+// ---- choosing a listing leads to a viewing; the free times are one tap away ----
+const slotLabels = (q: any) => q.options.map((x: any) => x.label);
+test('choosing a listing goes to booking even when the model adds a message goal; day and hour are asked in one tap', async () => {
+  for (const goals of [['draft_message:ref'], ['select'], ['book:ref'], []]) {
+    briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: 'tìm căn Gò Vấp 2 phòng ngủ tối đa 9 triệu' });
+    await withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn thứ 3', index: 2 }] }).handleTurn({ text: 'căn thứ 3 cho nuôi chó mèo k' });
+    const r = await withNlu({ intent: 'select', goals, refs: [{ raw: 'căn này' }] }).handleTurn({ text: 'lấy căn này nha' });
+    expect(cardsOf(r.blocks)).toEqual([]); expect(textOf(r.blocks)).toContain('L024');
+    const q = questionOf(r.blocks); expect(slotLabels(q)).toEqual(['T2 21/12 09:00', 'T3 22/12 09:00']); expect(q.text).toMatch(/lúc nào/);
+    const next = await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[1].value } });
+    expect(cardsOf(next.blocks).map((c: any) => c.action)).toEqual(['book_viewing', 'send_message']);
+    expect(bookCardOf(next.blocks).params).toMatchObject({ listing_id: 'L024', slot: '2026-12-22T09:00:00+07:00' });
+  }
+});
+test('a message is drafted on its own only when a message is what the user asks for', async () => {
+  await o.handleTurn({ text: PN_LIST }); await o.handleTurn({ text: 'căn thứ 2' });
+  const r = await withNlu({ intent: 'draft_message', goals: ['draft_message:ref'], refs: [{ raw: 'căn này' }] }).handleTurn({ text: 'nhắn chủ căn này giúp mình' });
+  expect(cardsOf(r.blocks).map((c: any) => c.action)).toEqual(['send_message']);
+});
+test('an hour said without a day narrows the free times offered', async () => {
+  await o.handleTurn({ text: PN_LIST });
+  const r = await withNlu({ intent: 'book', goals: ['book:ref'], refs: [{ raw: 'căn 1', index: 0 }], patch: [{ key: 'viewing_time', raw: '16h', mode: 'explicit' }] }).handleTurn({ text: 'đặt lịch căn 1 lúc 16h' });
+  expect(slotLabels(questionOf(r.blocks))).toEqual(['CN 20/12 16:00']); // L006: 9h and 16h on Sunday, 18h30 on Monday
+});
+test('after a message is sent without a viewing, the free times are offered; one tap prepares the booking', async () => {
+  await o.handleTurn({ text: 'tìm căn Gò Vấp 2 phòng ngủ tối đa 9 triệu nuôi chó' });
+  await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn này' }] }).handleTurn({ text: 'nhắn chủ căn này giúp mình' });
+  const card = pendingMessage(); gate.execute(card.id, card.token);
+  const blocks = o.confirmed(gate.get(card.id)!); const q = questionOf(blocks);
+  expect(textOf(blocks)).toMatch(/Đã gửi tin nhắn/); expect(q.text).toMatch(/đặt lịch xem căn L024/); expect(slotLabels(q)).toEqual(['T2 21/12 09:00', 'T3 22/12 09:00']);
+  const r = await o.handleTurn({ quick_reply: { question_id: q.id, value: q.options[0].value } });
+  expect(bookCardOf(r.blocks).params).toMatchObject({ listing_id: 'L024', slot: '2026-12-21T09:00:00+07:00' });
+});
+test('nothing is offered after the message that goes with a booking, or when a viewing of that listing is already set', async () => {
+  await o.handleTurn({ text: SAMPLE }); const book = pendingBooking(), msg = pendingMessage();
+  gate.execute(book.id, book.token); expect(questionOf(o.confirmed(gate.get(book.id)!))).toBeUndefined();
+  gate.execute(msg.id, msg.token); expect(questionOf(o.confirmed(gate.get(msg.id)!))).toBeUndefined();
+  await withNlu({ intent: 'draft_message', refs: [{ raw: 'căn này' }] }).handleTurn({ text: 'nhắn chủ căn này thêm giúp mình' });
+  const again = pendingMessage(); gate.execute(again.id, again.token); expect(questionOf(o.confirmed(gate.get(again.id)!))).toBeUndefined();
 });

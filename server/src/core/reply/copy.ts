@@ -18,6 +18,8 @@ export const COPY = {
   missing_budget: 'Ngân sách tối đa của bạn khoảng bao nhiêu?',
   missing_bedrooms: 'Bạn cần mấy phòng ngủ?',
   missing_time: 'Bạn muốn xem nhà lúc mấy giờ? Các khung còn trống:',
+  missing_slot: 'Bạn muốn xem nhà lúc nào? Các khung còn trống:',
+  offer_viewing: 'Bạn có muốn đặt lịch xem căn {id} không? Các khung còn trống:',
   missing_time_none: 'Bạn muốn xem nhà vào ngày giờ nào?',
   missing_date: 'Bạn muốn xem nhà vào ngày nào?',
   missing_generic: 'Bạn cho mình biết thêm về tiêu chí "{label}" được không?',

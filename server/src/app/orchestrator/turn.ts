@@ -52,6 +52,8 @@ export type OrchestratorDeps = {
 };
 
 const SEARCH_SHOW = 5;
+/** free viewing slots offered as buttons in one question */
+const SLOT_BUTTONS = 6;
 const DEFAULT_N = 3;
 /** The label stands in for goals when the model leaves them empty. */
 const GOAL_OF: Partial<Record<NluOutput['intent'], string>> = { compare: 'compare', draft_message: 'draft_message:best', book: 'book:best' };
@@ -255,6 +257,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     return cards;
   }
 
+  /** One question for day and hour together: each button is a real free slot, so one tap is enough to prepare the booking. */
+  const slotQuestion = (text: string, slots: string[]): Question => ({ id: 'missing_required:viewing_time', kind: 'missing_required', key: 'viewing_time', text,
+    options: [...slots].sort().slice(0, SLOT_BUTTONS).map((s) => ({ label: slotLabel(s), value: s })) });
+
   /** The listing is known but the day or time is not: ask for it, offering its real free slots. */
   function askViewing(t: Turn, id: string, key: 'viewing_date' | 'viewing_time') {
     t.focus = id;
@@ -265,21 +271,21 @@ export function createOrchestrator(d: OrchestratorDeps) {
       // The hour was given and is not free: say that, and offer what is — asking "what time?" again would ignore the user.
       const later = availableSlots(d.svc.byId(id)!, null, t.now, commits.bookedKeys()).find((s) => !s.startsWith(date));
       t.out.text = fill(COPY.time_taken, { id, time: Array.isArray(want) ? want.join('–') : String(want), date: dayLabel(date) });
-      t.question = { id: 'missing_required:viewing_time', kind: 'missing_required', key: 'viewing_time', text: COPY.pick_free_slot,
-        options: [...data.slots, ...(later ? [later] : [])].map((s) => ({ label: slotLabel(s), value: s })) };
+      t.question = slotQuestion(COPY.pick_free_slot, [...data.slots, ...(later ? [later] : [])]);
       return;
     }
     if (key === 'viewing_date' && data.dates) {
       // "cuối tuần": only its days that are really free; when there is none, say so before offering the others.
-      const free = [...new Set(data.slots.map((s) => s.slice(0, 10)))];
-      const open = free.filter((x) => data.dates!.includes(x));
+      const free = data.slots.filter((s) => data.dates!.includes(s.slice(0, 10)));
+      const open = [...new Set(free.map((s) => s.slice(0, 10)))];
       t.out.text = open.length === 1 ? fill(COPY.weekend_one, { id, day: dayLabel(open[0]) }) : open.length ? fill(COPY.select_done, { id }) : fill(COPY.weekend_none, { id });
-      t.question = { id: 'missing_required:viewing_date', kind: 'missing_required', key, text: open.length > 1 ? COPY.vague_weekend : COPY.missing_date,
-        options: (open.length ? open : free).map((x) => ({ label: dayLabel(x), value: x })) };
+      t.question = slotQuestion(COPY.missing_slot, free.length ? free : data.slots);
       return;
     }
     t.out.text ??= fill(COPY.select_done, { id });
-    t.question = pickQuestion([{ kind: 'missing_required', key }], data);
+    // An hour said without a day keeps only the slots at that hour, when there are any.
+    const at = data.slots.filter((s) => (Array.isArray(want) ? s.slice(11, 16) >= want[0] && s.slice(11, 16) <= want[1] : s.slice(11, 16) === want));
+    t.question = slotQuestion(COPY.missing_slot, at.length ? at : data.slots);
   }
 
   /** Book a specific listing (select / ref / quick reply), drafting the message with the template (0 tokens) unless one is given (null = none). */
@@ -668,7 +674,11 @@ export function createOrchestrator(d: OrchestratorDeps) {
     const viewingOnly = changed.length > 0 && !homeChanged;
     // Likewise a message that only sets the viewing day, with a list on screen and no word about searching.
     const sameList = onList || (viewingOnly && results.length > 0 && !/\b(?:tim|kiem|loc|search)\b/.test(fold(t.text)));
-    const stated = sameList ? nlu.goals.filter((x) => !/^(?:search|rank)(?::|$)/.test(x)) : nlu.goals;
+    // Choosing a listing leads to a viewing, whose card comes with the message to the owner: a message goal the model adds
+    // to a choice is part of that, not a message on its own.
+    const wantsBoth = nlu.goals.some((x) => x.startsWith('book'));
+    const stated = (sameList ? nlu.goals.filter((x) => !/^(?:search|rank)(?::|$)/.test(x)) : nlu.goals)
+      .filter((x) => !(intent === 'select' && !wantsBoth && x.startsWith('draft_message')));
     const plan = missingForSearch ? null : buildPlan({ task_id, goals: stated, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
     const goals = stated.length ? stated : [GOAL_OF[intent] ?? ''];
     const g = new Set(goals.map((x) => x.split(':')[0]));
@@ -963,8 +973,18 @@ export function createOrchestrator(d: OrchestratorDeps) {
         : card.action === 'send_message' ? fill(COPY.done_message, { id }) : '';
       if (!text) return [];
       const blocks: AssistantBlock[] = [{ type: 'text', text }];
-      const at = d.clock().toISOString();
-      sessions.addMessage(sessions.current(d.viewer().user_id, at).id, 'assistant', text, blocks, at);
+      const now = d.clock(); const at = now.toISOString(); const user = d.viewer().user_id;
+      const session = sessions.current(user, at);
+      // A message alone is not a viewing yet: offer the next step, unless one of this listing is set or being prepared.
+      const slots = card.action === 'send_message' && !card.linked_to ? slotsOf(id, null) : [];
+      const viewing = commits.bookings(user).some((b) => b.listing_id === id && new Date(b.slot) > now)
+        || d.gate.listPending().some((c) => c.action === 'book_viewing' && c.params.listing_id === id);
+      if (slots.length && !viewing) {
+        const q = slotQuestion(fill(COPY.offer_viewing, { id }), slots);
+        blocks.push({ type: 'question', id: q.id, text: q.text, options: q.options });
+        sessions.update(session.id, { focus_listing_id: id, pending_question: q });
+      }
+      sessions.addMessage(session.id, 'assistant', text, blocks, at);
       return blocks;
     },
     /** Short-term context resets; the Brief (long-term memory) is kept. */
