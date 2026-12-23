@@ -82,7 +82,7 @@ Thanh trên cùng của giao diện:
 | **Giờ (+07:00)** + **Đặt giờ** | Đặt thời điểm hiện tại theo giờ Việt Nam. Đồng hồ chạy tiếp từ mốc đã đặt. Mọi cách hiểu ngày ("thứ 7 này", "mai") và slot còn trống tính theo giờ này. Dữ liệu mẫu có slot trong khoảng 18–27/12/2026; nên đặt `2026-12-17 10:00` |
 | **Task ID** + **Đặt task** | Mọi lần gọi model sau đó được gắn mã task này (mặc định `T1`) |
 | **Phiên mới** | Mở phiên chat mới: xoá ngữ cảnh hội thoại (`last_results`, câu hỏi đang chờ, thẻ xác nhận đang chờ). **Giữ** Search Brief, danh sách tin đã xem, lịch đã đặt |
-| **Reset toàn bộ** | Xoá toàn bộ DB (Brief, nhật ký, audit, lịch đặt), đặt lại giờ, vai, task, rồi nạp lại `data/sample.json`. Không xoá key |
+| **Reset toàn bộ** | Xoá toàn bộ DB (Brief, nhật ký, audit, lịch đặt), đặt lại vai và task, rồi nạp lại `data/sample.json`. Giữ giờ đã đặt và key |
 | **Nạp JSON** + `append` / `replace` | Nạp bộ dữ liệu `{ "listings": [...], "places": [...] }` (hoặc một mảng tin đăng). `append`: trùng `id` thì ghi đè. `replace`: xoá tin, mốc, thẻ đang chờ, danh sách tin đã xem rồi nạp mới; giữ Brief, audit, nhật ký. Bản ghi sai được bỏ qua và báo lỗi theo từng bản ghi |
 
 **Xuất nhật ký token:** tab **Kế hoạch & Log** → **Xuất JSON** (tải `GET /api/log/export`). File theo đúng schema của đề, có thêm `run_id`, `model`, `provider_host` (chỉ host), `plans[]`, `totals.cache_hits`. Không chứa key.
