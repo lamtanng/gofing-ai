@@ -33,7 +33,7 @@ export function ruleParse(text: string): NluOutput {
   for (const m of orig.toLowerCase().matchAll(/(?:^|\s)(?:tới|đến|gần|cách|toi|den|gan|cach)\s+([^,.;!?]+)/g)) {
     const word = f.slice(m.index!, m.index! + m[0].length).trim().split(' ')[0];
     if (word === 'toi' && /[ốồổỗộ]/.test(orig.slice(m.index!, m.index! + 4).toLowerCase())) continue; // "tối" (evening / tối đa)
-    if (word === 'toi' && /^(?:da|thieu|\d)/.test(foldSameLength(m[1]))) continue; // unaccented "toi da"
+    if (word === 'toi' && /^(?:(?:da|thieu)\b|\d)/.test(foldSameLength(m[1]))) continue; // unaccented "toi da"
     const startRel = m[0].length - m[1].length;
     let phrase = orig.slice(m.index! + startRel, m.index! + m[0].length);
     const stop = foldSameLength(phrase).search(/\s(?:roi|va|de|bao xa|bao lau|nhe|nha|giup|cho minh)\b/);

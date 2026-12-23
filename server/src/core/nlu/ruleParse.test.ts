@@ -65,3 +65,5 @@ test('output always satisfies NluOutputSchema limits', async () => {
   expect(NluOutputSchema.safeParse(ruleParse(SAMPLE_LIKE + ' ' + 'x'.repeat(500))).success).toBe(true);
   expect(NluOutputSchema.safeParse(ruleParse('')).success).toBe(true);
 });
+test('a place starting with "Đ…" after "tới" is a landmark ("Đầm Sen" folds to "dam", not "da")', () =>
+  expect(ruleParse('so sánh quãng đường tới Đầm Sen').places_raw).toEqual(['Đầm Sen']));
