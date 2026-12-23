@@ -1290,3 +1290,13 @@ test('"gần chợ" is something a listing says about itself: asked as a distanc
   const named = await withNlu({ intent: 'ask_distance', goals: ['distance:landmark'], places_raw: ['chợ Hạnh Thông Tây'] }).handleTurn({ text: 'mấy căn này cách chợ Hạnh Thông Tây bao xa' });
   expect(JSON.stringify(named.blocks)).toMatch(/Chưa có dữ liệu địa điểm/);
 });
+test('a status question with nothing booked, waiting or sent: said so, and the listings that still match are shown', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'ask_status' }).handleTurn({ text: 'mấy căn hôm trước còn không' });
+  expect(textOf(r.blocks)).toMatch(/^Bạn chưa có lịch xem hay tin nhắn nào\. Mình tìm được \d+ căn/); expect(listingsOf(r.blocks).length).toBeGreaterThan(0);
+});
+test('small talk from someone whose criteria are saved also says what is remembered', async () => {
+  await o.handleTurn({ text: SEARCH });
+  const r = await withNlu({ intent: 'smalltalk' }).handleTurn({ text: 'bạn còn nhớ mình cần gì không' });
+  expect(textOf(r.blocks)).toMatch(/^Mình là trợ lý tìm nhà thuê của GoFind\./); expect(textOf(r.blocks)).toMatch(/Tiêu chí đang dùng: .*Bình Thạnh.*15 triệu/);
+});

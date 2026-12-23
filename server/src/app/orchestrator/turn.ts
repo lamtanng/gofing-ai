@@ -588,7 +588,12 @@ export function createOrchestrator(d: OrchestratorDeps) {
       ...pending.filter((c) => c.action === 'send_message' && !pending.some((b) => b.id === c.linked_to && d.gate.expired(b)))
         .map((c) => fill(d.gate.expired(c) ? COPY.status_expired_message : COPY.status_wait_message, { id: String(c.params.listing_id) })),
     ];
-    t.out.text = lines.length ? lines.join(' ') : COPY.status_none;
+    if (lines.length) { t.out.text = lines.join(' '); return; }
+    // Nothing to report on. "mấy căn hôm trước còn không" read as a status question can only be about the listings:
+    // with criteria saved, the ones that still match are shown under the plain answer.
+    if (!HOME_KEYS.some((k) => valueOf(t.brief, k) != null)) { t.out.text = COPY.status_none; return; }
+    searchFlow(t, SEARCH_SHOW, REQUIRED_FOR_SEARCH.some((k) => valueOf(t.brief, k) == null));
+    t.out.text = `${COPY.status_nothing} ${t.out.text ?? ''}`.trim();
   }
 
   function briefText(t: Turn): string {
@@ -816,7 +821,7 @@ export function createOrchestrator(d: OrchestratorDeps) {
     // the model names no search. A listing the message points at ("căn đó", "căn 2", an id) is never replaced by one.
     const bestOfSearch = !sameList && (homeChanged || !results.length) && !t.named && !nlu.refs.length && !t.unresolvedRefs.length
       && said.some((x) => /^(?:book|draft_message):best$/.test(x)) && !said.some((x) => x.split(':')[0] === 'search');
-    // New criteria and a listing named by its id ("2PN Bình Thạnh dưới 12 triệu, đặt lịch xem căn L012"): the criteria are
+    // New criteria and a listing named by its id ("2PN ... dưới 12 triệu, đặt lịch xem căn <mã>"): the criteria are
     // searched and saved, the card is for the listing named.
     const namedWithCriteria = !sameList && homeChanged && !!t.named && said.some((x) => /^(?:book|draft_message):id:/.test(x)) && !said.some((x) => x.split(':')[0] === 'search');
     const stated = bestOfSearch || namedWithCriteria ? ['search', ...said] : said;
@@ -866,7 +871,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       const n = Number(nlu.goals.find((x) => x.startsWith('rank:'))?.split(':')[1]) || SEARCH_SHOW;
       searchFlow(t, n, missingForSearch);
     }
-    else if (intent === 'smalltalk') t.out.text = COPY.smalltalk;
+    // Someone whose criteria are saved also hears what is remembered ("bạn còn nhớ mình cần gì không").
+    else if (intent === 'smalltalk') t.out.text = BRIEF_KEYS.some((k) => valueOf(t.brief, k) != null) ? `${COPY.smalltalk} ${briefText(t)}` : COPY.smalltalk;
     else if (intent === 'edit_brief' && !acts) t.out.text = briefText(t);
     else if (acts) {
       const action: Action = g.has('compare') ? 'compare' : g.has('draft_message') ? 'draft_message' : intent === 'ask_listing_info' ? 'ask_listing_info' : 'book';
