@@ -13,7 +13,7 @@ test('booking: slot dropdown from options and a note; only the changed fields ar
   const onSave = vi.fn(noop);
   render(<ConfirmationCard {...props} card={bookingCard()} onSave={onSave} />);
   expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['T7 10/01 09:00', 'T7 10/01 15:00']);
-  expect(button('Lưu thay đổi').disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Lưu thay đổi' })).toBeNull(); // nothing to save yet
   fireEvent.change(screen.getByLabelText('Khung giờ'), { target: { value: SLOT_B } });
   // unsaved edits must not be confirmable: the server would execute the old parameters
   expect(button('Xác nhận').disabled).toBe(true);
@@ -51,4 +51,11 @@ test('a refused edit is explained in words, not by its code', async () => {
   render(<ConfirmationCard {...props} card={messageCard()} onSave={async () => { throw new ApiError('text_empty', 400); }} />);
   fireEvent.change(screen.getByLabelText('Nội dung tin nhắn'), { target: { value: ' ' } }); fireEvent.click(screen.getByText('Lưu thay đổi'));
   expect((await screen.findByRole('alert')).textContent).toMatch(/không được để trống/);
+});
+
+test('a message waiting for its booking cannot be confirmed yet, and says why; the card names the home', () => {
+  render(<ConfirmationCard {...props} card={messageCard()} title="Căn thử nghiệm" waitingOnBooking />);
+  expect(button('Xác nhận').disabled).toBe(true);
+  expect(screen.getByText('Cần xác nhận đặt lịch trước khi gửi tin.')).toBeTruthy();
+  expect(screen.getByText(/Căn thử nghiệm/)).toBeTruthy();
 });

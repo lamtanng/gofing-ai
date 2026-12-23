@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import { listing } from '../test/fixtures';
 import { ListingCard } from './ListingCard';
 
@@ -22,4 +23,12 @@ test('labels: stale price never claims within budget; duplicates, merges and unk
   expect(screen.getByText('Đã gộp 2 tin trùng (7 triệu – 8 triệu)')).toBeTruthy();
   expect(screen.getByText('Có thể trùng với T009')).toBeTruthy();
   expect(screen.getByText('Chưa rõ chính sách thú cưng — nên hỏi chủ nhà')).toBeTruthy();
+});
+
+test('a position the user can refer to, and booking from the card', () => {
+  const onBook = vi.fn();
+  render(<ListingCard listing={listing()} position={2} onBook={onBook} />);
+  expect(screen.getByText('Căn 2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Đặt lịch xem/ }));
+  expect(onBook).toHaveBeenCalled();
 });
