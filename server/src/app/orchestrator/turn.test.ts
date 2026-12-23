@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { AssistantBlock, Viewer } from '@gofind/shared/contracts';
 import { mockResponder } from '../agents/mock';
+import { llmReturning } from '../agents/testkit';
 import { createTools } from '../tools/registry';
 import { openDb, type Db } from '../../infra/db/db';
 import { createActionGate } from '../../infra/gate/actionGate';
@@ -244,4 +245,32 @@ test('household answer to the bedrooms question is inferred and explained; "kho�
   expect(a2).toContain('2 phòng ngủ'); expect(a2).toContain('người lớn');
   expect(questionOf(r1.blocks).id).toBe('missing_required:bedrooms');
   expect(questionOf(r2.blocks)?.id).not.toBe('missing_required:bedrooms');
+});
+
+/** Same app, but the model answers with the given nlu patch. */
+function withNluPatch(patch: unknown[]) {
+  const svc = createListingService(db, 'secret');
+  const tools = createTools({ svc, gate, now: () => NOW, bookedKeys: createCommitLogRepo(db).bookedKeys });
+  const json = JSON.stringify({ intent: 'search', goals: ['search'], patch, refs: [], places_raw: [], vague: [] });
+  return createOrchestrator({ db, svc, gate, llm: llmReturning([json]), tools, telemetry: tel, clock: () => NOW, viewer: () => viewer, secret: 'secret' });
+}
+const assumptionsOf = (bs: AssistantBlock[]) => ((bs.find((b) => b.type === 'assumptions') as any)?.items ?? []) as { key: string; text: string }[];
+test('two districts in one model span → listings from both districts', async () => {
+  const r = await withNluPatch([{ key: 'areas', raw: 'thủ đức bình thạnh', mode: 'explicit' }, { key: 'budget_max_vnd', raw: '10tr đổ lại', mode: 'explicit' }])
+    .handleTurn({ text: 'Tìm nhà khu vực thủ đức bình thạnh, giá 10tr đổ lại' });
+  expect(assumptionsOf(r.blocks).find((a) => a.key === 'areas')?.text).toBe('Khu vực: Thủ Đức, Bình Thạnh');
+  expect(listingsOf(r.blocks).map((l: any) => l.id).sort()).toEqual(['L007', 'L009', 'L023']);
+});
+const GUESS = [{ key: 'areas', raw: 'Thảo Điền', value: ['Thủ Đức'], mode: 'explicit' }, { key: 'budget_max_vnd', raw: 'chục triệu', value: 10_000_000, mode: 'explicit' }];
+test('values guessed by the model are used and shown as guesses', async () => {
+  const r = await withNluPatch(GUESS).handleTurn({ text: 'tìm nhà Thảo Điền giá chục triệu' });
+  expect(assumptionsOf(r.blocks).map((a) => a.text)).toEqual(['Khu vực: Thủ Đức (suy từ "Thảo Điền")', 'Ngân sách tối đa: 10 triệu (suy từ "chục triệu")']);
+  expect(briefRepo.load('R1').budget_max_vnd).toMatchObject({ value: 10e6, status: 'inferred' });
+  expect(listingsOf(r.blocks).map((l: any) => l.id)).toEqual(['L023']);
+});
+test('a guess that differs from a confirmed criterion asks old or new instead of being ignored', async () => {
+  await o.handleTurn({ text: 'tìm căn Thủ Đức 2 phòng ngủ tối đa 12 triệu' });
+  const r = await withNluPatch([GUESS[1]]).handleTurn({ text: 'thôi cỡ chục triệu đổ lại' });
+  expect(questionOf(r.blocks)).toMatchObject({ id: 'conflict:budget_max_vnd', options: [{ label: '12 triệu', value: 'old' }, { label: '10 triệu', value: 'new' }] });
+  expect(briefRepo.load('R1').budget_max_vnd?.value).toBe(12e6);
 });

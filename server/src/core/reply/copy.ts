@@ -77,6 +77,7 @@ export const COPY = {
   // --- value display ---
   value_bedrooms: '{n} phòng ngủ',
   value_bedrooms_household: '{n} phòng ngủ (suy từ "{raw}")',
+  value_guess: '{value} (suy từ "{raw}")',
   value_budget_approx: '{value} (bạn nói khoảng {said}, mình nới thêm 10%)',
   value_size: '{n} m²',
   pet_cat: 'nuôi mèo',

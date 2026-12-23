@@ -470,13 +470,18 @@ export function createOrchestrator(d: OrchestratorDeps) {
       else if (next === 'compare') await compareFlow(t, []);
     } else if (nlu) {
       const norm = normalizePatch(nlu, now, d.svc.places());
-      const applied = applyPatch(t.brief, norm.items, now);
+      // The user did state a guessed value ("chục triệu"): against a saved criterion it must raise the old/new question, not be ignored.
+      const saved = (key: BriefKey) => ['confirmed', 'stale'].includes(t.brief[key]?.status ?? '');
+      const items = norm.items.map((i) => (norm.guessed.includes(i.key) && saved(i.key) ? { ...i, mode: 'explicit' as const } : i));
+      const applied = applyPatch(t.brief, items, now);
       t.brief = applied.brief;
       t.vague = norm.vague;
       for (const key of applied.changed) {
         if (applied.conflicts.includes(key)) continue; // not applied yet: never state it as an assumption
         const it = norm.items.find((i) => i.key === key);
-        if (it) assume(t, key, `${CRITERION_LABEL[key]}: ${displayValue(key, it.value, it.raw, now)}`);
+        if (!it) continue;
+        const shown = displayValue(key, it.value, it.raw, now);
+        assume(t, key, `${CRITERION_LABEL[key]}: ${norm.guessed.includes(key) ? fill(COPY.value_guess, { value: shown, raw: it.raw ?? '' }) : shown}`);
       }
       for (const raw of norm.noDataPlaces) t.out.notices.push({ level: 'warn', text: fill(COPY.no_place, { raw }) });
       for (const ref of nlu.refs) if (ref.index === undefined || !session.last_results[ref.index]) t.unresolvedRefs.push(ref.raw);
