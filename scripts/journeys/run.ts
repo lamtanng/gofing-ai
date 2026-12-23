@@ -4,7 +4,8 @@
  *   LLM_BASE_URL=http://localhost:20128/v1 LLM_MODEL=<model> LLM_API_KEY=… node --import tsx scripts/journeys/run.ts [ids…]
  *
  * Env: CONCURRENCY (default 6), OUT (default .superpowers/journeys), MOCK=1 to run without a model.
- * Each journey has its own in-memory app. The key is read from the environment, given to the app through its settings
+ * Every transcript also shows what the model was sent and what it answered ("⇢" / "⇠"), so a wrong reply can be traced to
+ * the model's reading or to the code after it. Each journey has its own in-memory app. The key is read from the environment, given to the app through its settings
  * endpoint exactly like a judge would, and never written anywhere.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,14 +22,30 @@ const FULL_PHONE = /(?<!\d)(?:0|\+?84)[\s.-]?(?:\d[\s.-]?){8}\d(?!\d)/;
 const noIds = (s: string) => s.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '').replace(/\d{4}-\d\d-\d\dT[\d:.+Z-]+/g, '');
 const DESCRIPTIONS: string[] = seed.listings.map((l: any) => String(l.description).slice(0, 40));
 
+const oneLine = (s: string, max: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
+/** One model call as two transcript lines: the user part of the prompt, and the answer as the provider returned it. */
+function modelLines(x: { sent: string; got: string }): string[] {
+  const safe = (s: string) => (LLM_API_KEY ? s.split(LLM_API_KEY).join('***') : s);
+  let sent = x.sent; let got = x.got;
+  try { sent = String(JSON.parse(x.sent).messages.at(-1).content); } catch { /* keep the raw body */ }
+  try { got = String(JSON.parse(x.got).choices[0].message.content); } catch { /* not a chat completion: keep the raw body */ }
+  return [`   ⇢ gửi model: ${oneLine(safe(sent), 700)}`, `   ⇠ model trả: ${oneLine(safe(got), 1200)}`];
+}
+
 type Fail = { step: number; kind: 'gate' | 'rule' | 'expect'; msg: string };
 type Result = { id: string; group: string; who: string; turns: number; fails: Fail[]; calls: number; input: number; output: number; errors: number; ms: number; transcript: string };
 
 async function play(j: Journey): Promise<Result> {
   const fails: Fail[] = []; const log: string[] = []; const t0 = Date.now(); let turns = 0;
   const outgoing: string[] = [];
-  // Records what is sent to the provider, to check nothing private leaves the app.
-  const spyFetch = (async (u: any, init: any) => { outgoing.push(String(init?.body ?? '')); return fetch(u, init); }) as typeof fetch;
+  const exchanges: { sent: string; got: string }[] = [];
+  // Records what is sent to the provider, to check nothing private leaves the app, and what comes back, for the transcript.
+  const spyFetch = (async (u: any, init: any) => {
+    const sent = String(init?.body ?? ''); outgoing.push(sent);
+    const r = await fetch(u, init);
+    exchanges.push({ sent, got: await r.clone().text().catch(() => '') });
+    return r;
+  }) as typeof fetch;
   const app: FastifyInstance = await buildApp({ dbPath: ':memory:', secret: 'journeys', seed, fetch: spyFetch });
   const req = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) => {
     const r = await app.inject({ method, url, ...(payload !== undefined && { payload: payload as any }) });
@@ -50,7 +67,9 @@ async function play(j: Journey): Promise<Result> {
 
   async function chat(body: any, shown: string, ex?: Expect) {
     turns++; log.push(`\n[${step}] 👤 ${shown}`);
+    const seen = exchanges.length;
     const r = await req('POST', '/api/chat', body);
+    for (const x of exchanges.slice(seen)) log.push(...modelLines(x));
     if (r.statusCode !== 200) { fail('rule', `HTTP ${r.statusCode} ${r.body}`); return; }
     const res = r.json(); const bs: any[] = res.blocks;
     const of = (t: string) => bs.filter((b) => b.type === t);
