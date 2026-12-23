@@ -26,7 +26,7 @@ test('renders value, status, source and confirmation time for every criterion', 
   expect(row('Ngân sách tối đa').getByText('Đã chốt')).toBeTruthy();
   expect(row('Ngân sách tối đa').getByText('02/01/2026 03:04')).toBeTruthy();
   expect(row('Phòng ngủ').getByText('Suy đoán')).toBeTruthy();
-  expect(row('Phòng ngủ').getByText('inferred_from:m1')).toBeTruthy();
+  expect(row('Phòng ngủ').getByText('Suy từ câu của bạn')).toBeTruthy();
   expect(row('Khu vực').getByText('Cần xác nhận lại')).toBeTruthy();
   expect(row('Thú cưng').getByText('Chưa có')).toBeTruthy();
   expect(row('Thú cưng').queryByRole('button', { name: 'Xoá' })).toBeNull();
@@ -70,4 +70,16 @@ test('delete one criterion; clearing everything asks first', async () => {
   fireEvent.click(all());
   await waitFor(() => expect(api.clearBrief).toHaveBeenCalled());
   confirm.mockRestore();
+});
+
+test('no internal codes: a date reads as a date, a place by the name the user gave', async () => {
+  const api = mockApi({ getBrief: () => ({
+    viewing_date: { key: 'viewing_date', value: '2026-01-10', status: 'confirmed', source: 'user_message', confirmed_at: at, updated_at: at },
+    landmark: { key: 'landmark', value: 'P07', raw: 'ga trung tâm', status: 'confirmed', source: 'user_message', confirmed_at: at, updated_at: at },
+  }) });
+  renderWithApi(<Brief />, api);
+  expect(await screen.findByText('Thứ 7, 10/01/2026')).toBeTruthy();
+  expect(row('Mốc địa điểm').getByText('ga trung tâm')).toBeTruthy();
+  expect(row('Mốc địa điểm').queryByText(/P07/)).toBeNull();
+  expect(row('Mốc địa điểm').getByText('Bạn nói trong chat')).toBeTruthy();
 });
