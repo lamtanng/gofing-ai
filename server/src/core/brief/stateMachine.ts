@@ -56,7 +56,8 @@ function step(cur: BriefCriterion | undefined, it: BriefPatchItem, at: string): 
   if (!it.guess || DIRECT_SOURCES.has(it.source)) return { next: confirmedFrom(it, at), replaced: true };
   const pending: NonNullable<BriefCriterion['pending_conflict']> = { value: it.value, at };
   if (it.raw !== undefined) pending.raw = it.raw;
-  const unchanged = cur.pending_conflict && sameValue(cur.pending_conflict.value, it.value);
+  if (it.alt !== undefined) pending.alt = it.alt;
+  const unchanged = cur.pending_conflict && sameValue(cur.pending_conflict.value, it.value) && sameValue(cur.pending_conflict.alt, it.alt);
   return { next: unchanged ? undefined : { ...cur, pending_conflict: pending }, conflict: true };
 }
 
@@ -100,13 +101,13 @@ export function confirmCriterion(brief: Brief, key: BriefKey, now: Date): Brief 
 }
 
 /** Answer to the conflict question: keep the old confirmed value or take the pending one. */
-export function resolveConflict(brief: Brief, key: BriefKey, choice: 'old' | 'new', now: Date): Brief {
+export function resolveConflict(brief: Brief, key: BriefKey, choice: 'old' | 'new' | 'alt', now: Date): Brief {
   const c = brief[key];
   if (!c?.pending_conflict) return brief;
   const at = now.toISOString();
   const base = withoutPending(c);
   if (choice === 'old') return { ...brief, [key]: { ...base, status: 'confirmed', confirmed_at: at, updated_at: at } };
-  const next: BriefCriterion = { ...base, value: c.pending_conflict.value, status: 'confirmed', confirmed_at: at, updated_at: at };
+  const next: BriefCriterion = { ...base, value: choice === 'alt' ? c.pending_conflict.alt ?? c.pending_conflict.value : c.pending_conflict.value, status: 'confirmed', confirmed_at: at, updated_at: at };
   if (c.pending_conflict.raw !== undefined) next.raw = c.pending_conflict.raw;
   else delete next.raw;
   return { ...brief, [key]: next };

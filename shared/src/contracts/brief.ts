@@ -18,7 +18,8 @@ export type BriefCriterion = {
   confirmed_at?: string;
   updated_at: string;
   raw?: string;
-  pending_conflict?: { value: unknown; raw?: string; at: string };
+  /** alt: a second value the user is weighing ("10 hay 13 triệu") */
+  pending_conflict?: { value: unknown; alt?: unknown; raw?: string; at: string };
 };
 export type Brief = Partial<Record<BriefKey, BriefCriterion>>;
 
@@ -27,4 +28,6 @@ export type BriefPatchItem = {
   key: BriefKey; value: unknown; mode: 'explicit' | 'inferred'; source: string; raw?: string;
   /** The user said it, but this value is only a reading of it ("chục triệu", "10 hay 13 triệu"): ask before it replaces a confirmed one. */
   guess?: boolean;
+  /** with guess: the other value the user is weighing */
+  alt?: unknown;
 };
