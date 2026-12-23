@@ -17,3 +17,5 @@ Mỗi task có một file `task-NN-<slug>.md`: mục tiêu · file tạo/sửa �
 | 19 | Khung web, toolbar giám khảo, Cài đặt | ✅ Xong (agent song song) | `npm test` (web) + `npm run build -w web` | [task-19](task-19-web-shell.md) |
 | 20 | Màn hình Chat | ✅ Xong (agent song song) | `npm test` (web) | [task-20](task-20-web-chat.md) |
 | 21 | Màn hình Brief, Kế hoạch & Log | ✅ Xong (agent song song) | `npm test` (web) | [task-21](task-21-web-brief-plan.md) |
+| 8 | Gộp tin trùng (dedupe) | ✅ Xong (agent song song) | `npx vitest run server/src/core/search/dedupe.test.ts` → 21/21 | [task-08](task-08-dedupe.md) |
+| 15 | Dữ liệu mẫu `data/sample.json` | ✅ Xong (agent song song) | `npx vitest run server/src/infra/listings/sample.test.ts` → 17/17 | [task-15](task-15-sample-data.md) |
