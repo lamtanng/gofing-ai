@@ -124,7 +124,15 @@ npx tsx server/src/main.ts   # API ở http://localhost:8080
 npm run dev -w web           # Vite dev server, proxy /api → http://localhost:8080
 ```
 
-Biến môi trường của server: `PORT` (8080), `DB_PATH` (`var/gofind.db`), `SEED_PATH` (`data/sample.json`), `WEB_DIST` (`web/dist`), `LOG_LEVEL`.
+Biến môi trường của server: `PORT` (8080), `DB_PATH` (`var/gofind.db`), `SEED_PATH` (`data/sample.json`), `WEB_DIST` (`web/dist`), `LOG_LEVEL`, `DISABLED_STEPS`.
+
+`DISABLED_STEPS` chỉ dùng khi thử nghiệm: tắt bớt bước xử lý bằng code để so với việc giao hết cho model. Để trống là chạy đủ. Gõ sai tên thì server không khởi động.
+
+| Tên | Tắt phần nào |
+|---|---|
+| `shortcuts` | Đường tắt đọc câu ngắn không gọi model ("căn thứ 2", "giá dưới 13tr", "có căn mới không"). Bấm nút vẫn do code xử lý |
+| `finance` | Nhận ra đặt cọc, trả giá theo cụm từ. Cổng xác nhận vẫn luôn chặn hai việc này, không tắt được |
+| `reconcile` | Đối chiếu kết quả của model với câu gốc |
 
 **Thử với lượng dữ liệu cỡ app thật:** `data/realistic.json` gồm 24 tin mẫu và 5.000 tin sinh tự động (23 quận huyện, 52 mốc địa điểm, khoảng 2.750 chủ tin, có tin trùng, giá cũ, SĐT viết đủ kiểu, tin chèn chỉ dẫn). Mọi tên người, SĐT và tên chung cư đều là giả.
 
