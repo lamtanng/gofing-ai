@@ -128,7 +128,7 @@ sequenceDiagram
     M-->>O: JSON {intent, goals[], patch[raw, value?], refs[], places_raw[], vague[], answer?}
     Note over O: JSON sai → retry 1 lần (max_tokens ×1.5) → vẫn sai thì ruleParse
   end
-  O->>O: reconcile(nlu, câu gốc) → căn, ngày xem, số lượng, quận bị loại nói rõ trong câu do code đọc và thắng model
+  O->>O: reconcile(nlu, câu gốc) → căn, ngày xem, số lượng, quận bị loại nói rõ trong câu do code đọc và thắng model; cụm nào là địa điểm thì model nêu, code chỉ kiểm tra cụm đó có trong câu hoặc có trong `places`
   O->>O: normalizePatch(nlu, now, places) → giá trị Brief + vague + noDataPlaces + exclude
   O->>O: load → refreshStale → applyPatch → save (Brief state machine)
   O->>O: giải tham chiếu "căn thứ N" từ last_results
@@ -347,6 +347,7 @@ Giá trị suy từ model luôn hiện kèm nguồn ("10 triệu (suy từ "ch�
 | Xếp hạng | `rankCandidates` (`core/search/rank.ts`) | Xem công thức dưới |
 | Quãng đường | `estimateRoute`, `routeLabel` (`core/geo/distance.ts`) | haversine × 1.3 (`ROUTE_FACTOR`), làm tròn 1 chữ số; xe máy 20 km/h; nhãn `≈ 4.2 km (ước tính), ~13 phút xe máy` |
 | Mốc địa điểm | `resolvePlace` (`core/geo/area.ts`) | Khớp nguyên cụm với `name`/`aliases` của `places`; không khớp → "Chưa có dữ liệu địa điểm "…" nên chưa tính được quãng đường." (`COPY.no_place`), không đoán |
+| Câu hỏi quãng đường | `distanceFlow`, `distanceText` (`app/orchestrator/turn.ts`) | "Căn nào gần X hơn?" khi đang có danh sách: giữ nguyên các căn đang hiện, xếp từ gần đến xa, câu trả lời nêu đủ km từng căn. Do code tính và viết, không tìm lại, không gọi composer. Mốc không có dữ liệu thì chỉ báo thiếu, không kèm so sánh. User hỏi thêm so sánh thì chạy cả composer, bảng có cột km |
 | Slot | `availableSlots`, `slotsOnFirstDate` (`core/search/slots.ts`) | Chỉ slot sau `now`, chưa có trong `bookings` |
 
 ### 7.1 Gộp trùng (theo phản hồi BTC)
@@ -682,7 +683,9 @@ Ngữ nghĩa giám khảo (design §17.7):
 
 ## 13. Kiểm thử
 
-Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Sau đợt sửa theo 50 hành trình: **69 file, 815 test pass**, `npm run typecheck` sạch.
+Vitest, file test đặt cạnh file nguồn. `npm test` chạy cả `shared`, `server`, `web`. Lần chạy gần nhất (23/12/2026): **72 file, 859 test pass**, `npm run typecheck` sạch.
+
+Hai bộ đo chạy với model thật nằm ngoài `npm test` vì cần key: `scripts/journeys` (50 hành trình nhiều lượt, chấm cả app; transcript ghi lại cả câu gửi model và JSON model trả) và `scripts/nlu-eval` (73 câu có đáp án, chỉ chấm cách model gắn nhãn, tách "câu đã thấy" và "câu mới"). Cả hai chạy được với `MOCK=1` để đo riêng bộ luật.
 
 | Nhóm | Test tiêu biểu |
 |---|---|

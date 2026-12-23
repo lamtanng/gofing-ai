@@ -134,6 +134,17 @@ curl -X POST 'http://localhost:8080/api/admin/import?mode=replace' -H 'content-t
 npx tsx scripts/gen-dataset.ts --count 20000 --out var/big.json   # sinh bộ khác (cùng seed thì ra cùng kết quả)
 ```
 
+**Đo với model thật** (cần key của provider, đặt qua biến môi trường, không ghi ra file):
+
+```bash
+export LLM_BASE_URL=http://localhost:20128/v1 LLM_MODEL=<model> LLM_API_KEY=<key>
+node --import tsx scripts/nlu-eval/run.ts    # 73 câu có đáp án: model gắn nhãn đúng bao nhiêu, theo từng nhãn
+node --import tsx scripts/journeys/run.ts    # 50 hành trình nhiều lượt: chấm cả app, transcript có JSON model trả
+MOCK=1 node --import tsx scripts/nlu-eval/run.ts   # không cần key: đo riêng bộ luật
+```
+
+Kết quả nằm ở `.superpowers/nlu-eval/report.md` và `.superpowers/journeys/` (git không theo dõi).
+
 Build bản web: `npm run build -w web` (ra `web/dist`, server phục vụ thư mục này khi có).
 
 ---
