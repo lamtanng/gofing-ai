@@ -786,8 +786,13 @@ export function createOrchestrator(d: OrchestratorDeps) {
     // Choosing a listing leads to a viewing, whose card comes with the message to the owner: a message goal the model adds
     // to a choice is part of that, not a message on its own.
     const wantsBoth = nlu.goals.some((x) => x.startsWith('book'));
-    const stated = (sameList ? nlu.goals.filter((x) => !/^(?:search|rank)(?::|$)/.test(x)) : nlu.goals)
+    const said = (sameList ? nlu.goals.filter((x) => !/^(?:search|rank)(?::|$)/.test(x)) : nlu.goals)
       .filter((x) => !(intent === 'select' && !wantsBoth && x.startsWith('draft_message')));
+    // "…, đặt lịch xem căn tốt nhất" said with new criteria, or with nothing on screen, means the best of a search, even when
+    // the model names no search. A listing the message points at ("căn đó", "căn 2", an id) is never replaced by one.
+    const bestOfSearch = !sameList && (homeChanged || !results.length) && !t.named && !nlu.refs.length && !t.unresolvedRefs.length
+      && said.some((x) => /^(?:book|draft_message):best$/.test(x)) && !said.some((x) => x.split(':')[0] === 'search');
+    const stated = bestOfSearch ? ['search', ...said] : said;
     const plan = missingForSearch ? null : buildPlan({ task_id, goals: stated, ...(nluIds[0] && { nluCall: { call_id: nluIds[0], tokens: nluTokens } }) });
     const goals = stated.length ? stated : [GOAL_OF[intent] ?? ''];
     const g = new Set(goals.map((x) => x.split(':')[0]));
