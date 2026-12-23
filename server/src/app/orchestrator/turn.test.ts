@@ -831,3 +831,20 @@ test('the model is told about a viewing that is already confirmed', async () => 
   await status();
   expect(stateSeen().booked).toMatch(/^T7 19\/12 \d\d:\d\d$/); expect(stateSeen().card).toBeUndefined();
 });
+
+// ---- "căn đó": the listing in focus, or a question — never the model's guess ----
+test('"căn đó" with no listing in focus asks which one, whatever index the model gives', async () => {
+  for (const [intent, text] of [['select', 'ok căn đó'], ['ask_listing_info', 'căn đó có máy giặt không'], ['book', 'đặt lịch căn đó đi']] as const) {
+    briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: PN_LIST });
+    const r = await withNlu({ intent, goals: intent === 'book' ? ['book:ref'] : [], refs: [{ raw: 'căn đó', index: 1 }] }).handleTurn({ text });
+    expect(questionOf(r.blocks).id).toMatch(/^unclear_reference/); expect(cardsOf(r.blocks)).toEqual([]);
+  }
+});
+test('"căn đó" is the listing in focus, or the only one on screen', async () => {
+  await o.handleTurn({ text: PN_LIST });
+  const second = listingsOf((await o.handleTurn({ text: 'căn thứ 2' })).blocks)[0].id;
+  const that = () => withNlu({ intent: 'ask_listing_info', refs: [{ raw: 'căn đó', index: 0 }] }).handleTurn({ text: 'căn đó có máy giặt không' });
+  expect(listingsOf((await that()).blocks).map((l: any) => l.id)).toEqual([second]);
+  briefRepo.save('R1', {}); o.newSession(); await o.handleTurn({ text: 'tìm căn Thủ Đức 2 phòng ngủ tối đa 8 triệu' });
+  expect(listingsOf((await that()).blocks).map((l: any) => l.id)).toEqual(['L023']);
+});

@@ -28,6 +28,8 @@ const NOT_A_REQUEST = /\b(?:huy|bo|dung|khoan|chua|khong|da)\s+(?:\w+\s+)?(?:dat
 const SAID_OUTRIGHT = new Set(['budget_max_vnd', 'budget_min_vnd', 'areas', 'bedrooms', 'size_min_m2']);
 /** "gần nhất", "xa hơn", "bao xa": how the question is asked, not where. */
 const NOT_A_PLACE = /^(?:(?:gan|xa|nhat|hon|bao|nhieu|lau|khoang|cach|quang|duong)\s*)+$/;
+/** "căn đó", "căn này" and nothing else: no number is said, so a number from the model is a guess. */
+const JUST_THAT_ONE = /^(?:(?:can|cai|tin|nha|phong)\s+)?(?:nay|do|ay|kia)$/;
 const firmDate = (raw: string) => { const d = resolveDateTime(raw, EPOCH); return !!d?.date && !d.vague; };
 
 /** The one listing on screen whose owner the message names; none when several owners share the name. */
@@ -59,7 +61,8 @@ export function reconcile(nlu: NluOutput, text: string, ctx: ReconcileContext): 
   // The model's own reference counts only when it is words of the message that are not the viewing day or time.
   const when = nlu.patch.filter((p) => p.key.startsWith('viewing_')).map((p) => fold(p.raw)).filter(Boolean);
   const pointsAt = (raw: string) => { const r = fold(raw).trim(); return !!r && f.includes(r) && !when.some((w) => r.includes(w) || w.includes(r)); };
-  const refs = named ? [] : code.refs.length ? code.refs : nlu.refs.filter((r) => pointsAt(r.raw));
+  const refs = named ? [] : code.refs.length ? code.refs
+    : nlu.refs.filter((r) => pointsAt(r.raw)).map((r) => (JUST_THAT_ONE.test(fold(r.raw).trim()) ? { raw: r.raw } : r));
   const target = named ? `id:${named}` : code.refs.length && !/\btot nhat\b/.test(f) ? `ref:${code.refs[0].index! + 1}` : null;
   const count = statedCount(f);
   let goals = nlu.goals
