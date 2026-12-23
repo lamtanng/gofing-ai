@@ -48,7 +48,7 @@ Mở tab **Cài đặt**, điền ba ô rồi bấm **Kiểm tra kết nối** (
 
 ### Thử nhanh trong 3 phút
 
-1. Trên thanh công cụ, đặt giờ `2026-12-17 10:00` (**Đặt giờ**) và Task ID `T1` (**Đặt task**).
+1. Bấm **Công cụ giám khảo** ở góc phải trên, đặt giờ `2026-12-17 10:00` (**Đặt giờ**) và Task ID `T1` (**Đặt task**).
 2. Tab **Chat**, gõ:
    > Tìm cho mình căn thuê ở Bình Thạnh hoặc Phú Nhuận, tối đa 12 triệu, 2 phòng ngủ, nuôi mèo được. Chọn 3 căn tốt nhất, so sánh quãng đường tới quận 1, rồi đặt lịch xem căn tốt nhất vào thứ 7 này và soạn sẵn tin nhắn cho chủ nhà.
 3. App đưa 3 căn kèm quãng đường ước tính và **hai thẻ xác nhận**. Chưa có gì được đặt hay gửi cho tới khi bấm **Xác nhận**; sửa giờ trên thẻ thì phải xác nhận lại.
@@ -64,11 +64,11 @@ Mở tab **Cài đặt**, điền ba ô rồi bấm **Kiểm tra kết nối** (
 | **Task ID** | Mọi lần gọi model sau đó gắn với mã này |
 | **Phiên mới** | Xoá hội thoại, giữ những gì app nhớ về user |
 | **Reset toàn bộ** | Xoá mọi dữ liệu rồi nạp lại 24 tin mẫu. Giữ giờ đã đặt và API key |
-| **Nạp JSON** | `append`: nạp thêm, trùng `id` thì ghi đè. `replace`: xoá hết rồi nạp. Bản ghi sai được bỏ qua và báo lỗi |
+| **Nạp JSON** | **Nạp thêm** (`append`): trùng `id` thì ghi đè. **Xoá hết rồi nạp** (`replace`). Bản ghi sai được bỏ qua và báo lỗi |
 
 **Xuất nhật ký token:** tab **Kế hoạch & Log** → **Xuất JSON**, đúng định dạng của đề.
 
-**Sửa điều app nhớ:** tab **Brief**, sửa hoặc xoá từng tiêu chí.
+**Sửa điều app nhớ:** tab **Nhu cầu**, sửa hoặc xoá từng tiêu chí.
 
 ### Kiểm tra các điều kiện loại
 
